@@ -1,0 +1,81 @@
+import { z } from 'zod'
+import type { Memory } from '../../domain/memory.ts'
+
+export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
+
+const date = z.iso
+  .datetime({ offset: true, error: 'Use a date with a time zone, like 2026-11-12T14:30:00-04:00.' })
+  .transform((v) => new Date(v))
+  .refine((d) => d.getUTCFullYear() < 3000, 'Choose an earlier date.')
+// Postgres can't store the NUL character.
+export const words = z.string().overwrite((v) => v.replaceAll('\0', '').trim())
+const detail = words
+  .max(120)
+  .nullable()
+  .transform((v) => v || null)
+const text = words.min(1, 'Write what you want to remember.').max(4000)
+const task = z.strictObject({ dueAt: date.nullable() }).nullable()
+
+export const newMemory = z.strictObject({
+  id: z.uuid().toLowerCase().optional().describe('UUID made by the app; makes retries safe'),
+  text,
+  person: detail.optional(),
+  place: detail.optional(),
+  item: detail.optional(),
+  task: task.optional(),
+})
+
+export const memoryChanges = z
+  .strictObject({
+    text: text.optional(),
+    person: detail.optional(),
+    place: detail.optional(),
+    item: detail.optional(),
+    task: task.optional(),
+    updatedAt: date.describe('As last received. If the memory has changed since then, the answer is 409'),
+  })
+  .refine((c) => Object.keys(c).length > 1, 'Send at least one change.')
+
+export const memoryOutput = z.object({
+  id: z.string(),
+  text: z.string(),
+  person: z.string().nullable(),
+  place: z.string().nullable(),
+  item: z.string().nullable(),
+  task: z.object({ dueAt: z.string().nullable(), completedAt: z.string().nullable() }).nullable(),
+  indexed: z.boolean().describe('false while it cannot be found by meaning yet'),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+
+export const sessionOutput = z.object({
+  accessToken: z.string(),
+  refreshToken: z.string(),
+  expiresIn: z.number().describe('Lifetime of the access token, in seconds'),
+  user: z.object({ id: z.string(), email: z.string() }),
+})
+
+export const errorOutput = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    fields: z.record(z.string(), z.string()).optional(),
+  }),
+})
+
+export function present(m: Memory): z.infer<typeof memoryOutput> {
+  return {
+    id: m.id,
+    text: m.text,
+    person: m.person,
+    place: m.place,
+    item: m.item,
+    task: m.task && {
+      dueAt: m.task.dueAt?.toISOString() ?? null,
+      completedAt: m.task.completedAt?.toISOString() ?? null,
+    },
+    indexed: m.indexed,
+    createdAt: m.createdAt.toISOString(),
+    updatedAt: m.updatedAt.toISOString(),
+  }
+}

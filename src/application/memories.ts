@@ -1,0 +1,90 @@
+import { randomUUID } from 'node:crypto'
+import { AppError } from '../domain/errors.ts'
+import {
+  createMemory,
+  editMemory,
+  indexableContent,
+  setCompleted,
+  type Memory,
+  type MemoryChanges,
+  type MemoryInput,
+} from '../domain/memory.ts'
+import type { Clock, MemoryFilter, MemoryRepository, Page } from './ports.ts'
+
+export class Memories {
+  constructor(
+    private readonly repository: MemoryRepository,
+    /** Signals that there is something to index; does not wait for it. */
+    private readonly notifyIndexer: () => void = () => {},
+    private readonly clock: Clock = () => new Date(),
+  ) {}
+
+  /**
+   * With an `id` made by the app, retrying after a network failure does not
+   * duplicate the memory: the one already saved is returned.
+   */
+  async create(
+    userId: string,
+    input: MemoryInput,
+    id: string = randomUUID(),
+  ): Promise<{ memory: Memory; isNew: boolean }> {
+    const existing = await this.repository.get(userId, id)
+    if (existing) return { memory: existing, isNew: false }
+
+    const memory = createMemory(id, userId, input, this.clock())
+    if (!(await this.repository.create(memory))) {
+      const saved = await this.repository.get(userId, id)
+      if (!saved) throw new AppError('conflict', 'That identifier is already in use.')
+      return { memory: saved, isNew: false }
+    }
+    this.notifyIndexer()
+    return { memory, isNew: true }
+  }
+
+  async get(userId: string, id: string): Promise<Memory> {
+    const memory = await this.repository.get(userId, id)
+    if (!memory) throw notFound()
+    return memory
+  }
+
+  list(userId: string, filter: MemoryFilter): Promise<Page<Memory>> {
+    return this.repository.list(userId, filter)
+  }
+
+  /** `seenAt` is the `updatedAt` the person was looking at when they made the changes. */
+  async edit(userId: string, id: string, changes: MemoryChanges, seenAt: Date): Promise<Memory> {
+    const current = await this.get(userId, id)
+    if (current.updatedAt.getTime() !== seenAt.getTime()) throw changedElsewhere()
+    const edited = editMemory(current, changes, this.clock())
+    const reindex = indexableContent(current) !== indexableContent(edited)
+    await this.save(edited, current, reindex)
+    if (!reindex) return edited
+    this.notifyIndexer()
+    return { ...edited, indexed: false }
+  }
+
+  async setCompleted(userId: string, id: string, completed: boolean): Promise<Memory> {
+    const current = await this.get(userId, id)
+    const edited = setCompleted(current, completed, this.clock())
+    await this.save(edited, current, false)
+    return edited
+  }
+
+  async delete(userId: string, id: string): Promise<void> {
+    if (!(await this.repository.delete(userId, id))) throw notFound()
+  }
+
+  private async save(edited: Memory, read: Memory, reindex: boolean): Promise<void> {
+    if (await this.repository.save(edited, read.updatedAt, reindex)) return
+    await this.get(read.userId, read.id)
+    throw changedElsewhere()
+  }
+}
+
+function changedElsewhere(): AppError {
+  return new AppError('conflict', 'This memory changed on another device. Open it again.')
+}
+
+function notFound(): AppError {
+  return new AppError('not_found', "We couldn't find that memory.")
+}
