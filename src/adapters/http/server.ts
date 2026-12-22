@@ -1,0 +1,65 @@
+import cors from '@fastify/cors'
+import helmet from '@fastify/helmet'
+import rateLimit from '@fastify/rate-limit'
+import swagger from '@fastify/swagger'
+import swaggerUi from '@fastify/swagger-ui'
+import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
+import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
+import type { Auth } from '../../application/auth.ts'
+import type { Memories } from '../../application/memories.ts'
+import type { IdentityProvider } from '../../application/ports.ts'
+import type { Search } from '../../application/search.ts'
+import { authRoutes } from './auth-routes.ts'
+import { handleErrors } from './errors.ts'
+import { memoryRoutes } from './memory-routes.ts'
+
+export interface Services {
+  auth: Auth
+  identity: IdentityProvider
+  memories: Memories
+  search: Search
+  /** Throws if the database does not respond. */
+  checkHealth: () => Promise<void>
+}
+
+export interface ServerOptions {
+  logger: FastifyBaseLogger
+  webOrigins: string[]
+  trustedProxies: number
+  docs: boolean
+}
+
+export async function createServer(services: Services, options: ServerOptions): Promise<FastifyInstance> {
+  const app: FastifyInstance = Fastify({
+    loggerInstance: options.logger,
+    // Counted from the server: the rest of X-Forwarded-For can be forged.
+    trustProxy: (_address, hop) => hop < options.trustedProxies,
+    requestTimeout: 30_000,
+    bodyLimit: 64 * 1024,
+  })
+  app.setValidatorCompiler(validatorCompiler)
+  app.setSerializerCompiler(serializerCompiler)
+  handleErrors(app)
+
+  await app.register(helmet)
+  await app.register(cors, { origin: options.webOrigins, methods: ['GET', 'POST', 'PATCH', 'DELETE'] })
+  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' })
+  if (options.docs) {
+    await app.register(swagger, {
+      openapi: {
+        info: { title: 'Recuerda API', version: '1' },
+        components: { securitySchemes: { token: { type: 'http', scheme: 'bearer' } } },
+      },
+      transform: jsonSchemaTransform,
+    })
+    await app.register(swaggerUi, { routePrefix: '/docs' })
+  }
+
+  app.get('/v1/health', { schema: { tags: ['health'] } }, async () => {
+    await services.checkHealth()
+    return { status: 'ok' }
+  })
+  await app.register(authRoutes(services), { prefix: '/v1' })
+  await app.register(memoryRoutes(services), { prefix: '/v1' })
+  return app
+}

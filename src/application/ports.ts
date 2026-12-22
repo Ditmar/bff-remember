@@ -1,0 +1,129 @@
+import type { Memory } from '../domain/memory.ts'
+
+/*
+ * Ports: what the application needs from the outside. Switching database,
+ * embeddings or identity provider means writing another adapter.
+ */
+
+export interface Page<T> {
+  items: T[]
+  next: string | null
+  total: number
+}
+
+export interface MemoryFilter {
+  status: 'all' | 'pending'
+  limit: number
+  cursor?: string | undefined
+}
+
+export interface MemoryRepository {
+  /** Returns false, without writing, if the id already exists. */
+  create(memory: Memory): Promise<boolean>
+  get(userId: string, id: string): Promise<Memory | null>
+  list(userId: string, filter: MemoryFilter): Promise<Page<Memory>>
+  /**
+   * Saves only if nobody changed it since `readAt` (its `updatedAt` when read);
+   * otherwise returns false. `reindex` invalidates the stored vector.
+   */
+  save(memory: Memory, readAt: Date, reindex: boolean): Promise<boolean>
+  delete(userId: string, id: string): Promise<boolean>
+  /** Best match first. */
+  searchByMeaning(
+    userId: string,
+    query: { vector: number[]; model: string; minSimilarity: number; limit: number },
+  ): Promise<Memory[]>
+  /** Best match first. */
+  searchByKeywords(userId: string, query: string, limit: number): Promise<Memory[]>
+}
+
+export interface IndexJob {
+  id: string
+  revision: number
+  attempts: number
+  content: string
+}
+
+export interface IndexQueue {
+  /** Claims memories without a vector from the current model; nobody else takes them until `claimedUntil`. */
+  claim(model: string, limit: number, now: Date, claimedUntil: Date): Promise<IndexJob[]>
+  /** Ignored if the memory changed after it was claimed. */
+  complete(job: IndexJob, vector: number[], model: string): Promise<void>
+  retryLater(job: IndexJob, nextAttempt: Date): Promise<void>
+}
+
+export interface EmbeddingGenerator {
+  readonly model: string
+  /** Lowest similarity (0 to 1) accepted as a result. Depends on the model. */
+  readonly minSimilarity: number
+  generate(texts: string[], kind: 'document' | 'query'): Promise<number[][]>
+}
+
+export interface User {
+  id: string
+  email: string
+}
+
+export interface Identity extends User {
+  sessionId: string
+}
+
+export interface IdentityProvider {
+  identify(accessToken: string): Promise<Identity | null>
+}
+
+export interface StoredCode {
+  id: string
+  email: string
+  hash: string
+  /** Who asked for it (a hash of the IP). */
+  requester: string
+  expiresAt: Date
+  createdAt: Date
+}
+
+export interface CodeLimits {
+  /** Wait between two codes for the same requester, in milliseconds. */
+  cooldown: number
+  perRequesterAndHour: number
+  perEmailAndHour: number
+}
+
+export interface NewSession {
+  accessHash: string
+  accessExpiresAt: Date
+  refreshHash: string
+  expiresAt: Date
+}
+
+export interface IdentityRepository {
+  /** Returns false, without saving, if it goes over a limit. Safe with simultaneous requests. */
+  saveCode(code: StoredCode, limits: CodeLimits): Promise<boolean>
+  deleteCode(id: string): Promise<void>
+  /** Atomically adds an attempt to the code, if it is still valid, and returns it. */
+  attemptCode(id: string, now: Date, maxAttempts: number): Promise<{ email: string; hash: string } | null>
+  /** Returns false if someone already used it. */
+  useCode(id: string, now: Date): Promise<boolean>
+  ensureUser(email: string): Promise<User>
+  deleteUser(id: string): Promise<void>
+  createSession(userId: string, session: NewSession): Promise<void>
+  /**
+   * Replaces the tokens if `refreshHash` is the current one. If it is the
+   * previous one, opens another session when it was rotated after `graceSince`,
+   * and otherwise ends the session: someone may have stolen the token.
+   */
+  rotateSession(refreshHash: string, session: NewSession, now: Date, graceSince: Date): Promise<User | null>
+  findSession(accessHash: string, now: Date): Promise<Identity | null>
+  deleteSession(id: string): Promise<void>
+}
+
+export interface EmailSender {
+  sendCode(email: string, code: string, minutes: number): Promise<void>
+}
+
+export type Clock = () => Date
+
+export interface Logger {
+  info(data: object, message: string): void
+  error(data: object, message: string): void
+}

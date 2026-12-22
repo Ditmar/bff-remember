@@ -1,0 +1,148 @@
+import { afterEach, expect, test } from 'vitest'
+import type { EmbeddingGenerator } from '../src/application/ports.ts'
+import { plusMinutes, startApi, type Api } from './helpers.ts'
+
+let api: Api
+afterEach(() => api.close())
+
+const texts = (body: { results: { memory: { text: string } }[] }) => body.results.map((r) => r.memory.text)
+
+/** Stands in for a real model: groups by topic, not by words. */
+function byTopic(model = 'topics'): EmbeddingGenerator & { down: boolean } {
+  const topics = [/ladder|climb/i, /key|unlock/i]
+  return {
+    model,
+    minSimilarity: 0.5,
+    down: false,
+    async generate(list) {
+      if (this.down) throw new Error('provider down')
+      return list.map((t) => {
+        const v = new Array<number>(1024).fill(0)
+        const topic = topics.findIndex((r) => r.test(t))
+        v[topic === -1 ? 1023 : topic] = 1
+        return v
+      })
+    },
+  }
+}
+
+test('the main journey: save, then find by asking', async () => {
+  api = await startApi()
+  const ana = await api.signIn()
+  const text = 'I lent my ladder to Carlos on Sunday'
+  await ana.call('POST', '/memories', { text, person: 'Carlos' })
+  await ana.call('POST', '/memories', { text: 'Left a spare set of keys in the blue box' })
+  await api.indexer.drain()
+
+  const { body } = await ana.call('POST', '/search', { query: 'Who did I lend my ladder to?' })
+  expect(body.mode).toBe('meaning')
+  expect(texts(body)).toEqual([text])
+  expect(body.results[0].highlights).toEqual([{ start: 20, end: 26 }])
+  const nothing = await ana.call('POST', '/search', { query: 'When does my passport expire?' })
+  expect(nothing.body.results).toEqual([])
+})
+
+test('finds by meaning even when no word matches', async () => {
+  api = await startApi({ embeddings: byTopic() })
+  const ana = await api.signIn()
+  const { body: created } = await ana.call('POST', '/memories', { text: 'Lent the ladder' })
+  await api.indexer.drain()
+  expect((await ana.call('GET', `/memories/${created.id}`)).body.indexed).toBe(true)
+  const { body } = await ana.call('POST', '/search', { query: 'something to climb' })
+  expect(texts(body)).toEqual(['Lent the ladder'])
+})
+
+test('if the provider fails, saving works, keywords still find it, and indexing is retried', async () => {
+  const embeddings = byTopic()
+  embeddings.down = true
+  api = await startApi({ embeddings })
+  const ana = await api.signIn()
+  expect((await ana.call('POST', '/memories', { text: 'Lent the ladder' })).status).toBe(201)
+  await api.indexer.drain()
+
+  const find = async (query: string) => (await ana.call('POST', '/search', { query })).body
+  const meanwhile = await find('ladders')
+  expect(meanwhile.mode).toBe('keywords')
+  expect(texts(meanwhile)).toEqual(['Lent the ladder'])
+
+  embeddings.down = false
+  api.clock.now = plusMinutes(api.clock.now, 10)
+  await api.indexer.drain()
+  expect(texts(await find('climb'))).toEqual(['Lent the ladder'])
+})
+
+test("one memory the provider rejects doesn't hold back the others", async () => {
+  const embeddings = byTopic()
+  const { generate } = embeddings
+  let down = true
+  embeddings.generate = async function (list, kind) {
+    if (down || list.some((t) => t.includes('poison'))) throw new Error('rejected')
+    return generate.call(this, list, kind)
+  }
+  api = await startApi({ embeddings })
+  const ana = await api.signIn()
+  await ana.call('POST', '/memories', { text: 'poison' })
+  for (let i = 0; i < 10; i++) await ana.call('POST', '/memories', { text: `Lent the ladder ${i}` })
+  await api.indexer.drain()
+  down = false
+  for (let i = 0; i < 400; i++) {
+    api.clock.now = plusMinutes(api.clock.now, 1)
+    await api.indexer.drain()
+  }
+  const { body: session } = await api.call('POST', '/auth/sessions/refresh', { refreshToken: ana.refreshToken })
+  const { body } = await api.call('GET', '/memories', undefined, session.accessToken)
+  const missing = body.items.filter((m: { indexed: boolean }) => !m.indexed)
+  expect(missing.map((m: { text: string }) => m.text)).toEqual(['poison'])
+})
+
+test('after editing the text, it is no longer found by its old meaning', async () => {
+  api = await startApi({ embeddings: byTopic() })
+  const ana = await api.signIn()
+  const { body } = await ana.call('POST', '/memories', { text: 'Lent the ladder' })
+  await api.indexer.drain()
+  const edited = await ana.call('PATCH', `/memories/${body.id}`, {
+    text: 'Lost the keys',
+    updatedAt: body.updatedAt,
+  })
+  expect(edited.body.indexed).toBe(false)
+  await api.indexer.drain()
+  const find = async (query: string) => texts((await ana.call('POST', '/search', { query })).body)
+  expect(await find('climb')).toEqual([])
+  expect(await find('unlock')).toEqual(['Lost the keys'])
+})
+
+test('after switching models, existing memories are indexed again', async () => {
+  api = await startApi({ embeddings: byTopic('old') })
+  const { refreshToken, call } = await api.signIn()
+  await call('POST', '/memories', { text: 'Lent the ladder' })
+  await api.indexer.drain()
+  await api.close()
+
+  api = await startApi({ embeddings: byTopic('new') })
+  api.clock.now = plusMinutes(api.clock.now, 10)
+  const { body: session } = await api.call('POST', '/auth/sessions/refresh', { refreshToken })
+  const find = async () =>
+    texts((await api.call('POST', '/search', { query: 'climb' }, session.accessToken)).body)
+  expect(await find()).toEqual([])
+  await api.indexer.drain()
+  expect(await find()).toEqual(['Lent the ladder'])
+})
+
+test('keyword search can work in Spanish', async () => {
+  const embeddings = byTopic()
+  embeddings.down = true
+  api = await startApi({ embeddings }, { SEARCH_LANGUAGE: 'spanish' })
+  const ana = await api.signIn()
+  await ana.call('POST', '/memories', { text: 'Le presté mi escalera a Carlos' })
+  const { body } = await ana.call('POST', '/search', { query: '¿a quién le presto las escaleras?' })
+  expect(texts(body)).toEqual(['Le presté mi escalera a Carlos'])
+})
+
+test('symbols in the query do not break the search', async () => {
+  api = await startApi()
+  const ana = await api.signIn()
+  await ana.call('POST', '/memories', { text: 'Bought bread & cheese' })
+  for (const query of ["'", '&|!()', '???', 'bread & | cheese', "o'reilly:*", 'http://a.com/?x=1&y=2']) {
+    expect((await ana.call('POST', '/search', { query })).status, query).toBe(200)
+  }
+})

@@ -1,0 +1,78 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id        String    @id @default(uuid()) @db.Uuid
+  email     String    @unique
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sessions  Session[]
+  memories  Memory[]
+
+  @@map("users")
+}
+
+model LoginCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  email     String
+  hash      String
+  /// Keyed hash of the IP that asked for the code.
+  requester String
+  attempts  Int       @default(0)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+
+  @@index([email, createdAt])
+  @@map("login_codes")
+}
+
+model Session {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  accessHash          String    @unique @map("access_hash")
+  accessExpiresAt     DateTime  @map("access_expires_at") @db.Timestamptz(3)
+  refreshHash         String    @unique @map("refresh_hash")
+  previousRefreshHash String?   @unique @map("previous_refresh_hash")
+  rotatedAt           DateTime? @map("rotated_at") @db.Timestamptz(3)
+  expiresAt           DateTime  @map("expires_at") @db.Timestamptz(3)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Memory {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  text        String
+  person      String?
+  place       String?
+  item        String?
+  isTask      Boolean   @default(false) @map("is_task")
+  dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @map("updated_at") @db.Timestamptz(3)
+
+  // Indexing. The vector is read and written with SQL: Prisma 7 has no such type.
+  embedding      Unsupported("vector(1024)")?
+  embeddingModel String?   @map("embedding_model")
+  /// Grows when the content changes, so a vector of old text is never stored.
+  revision       Int       @default(1)
+  indexAttempts  Int       @default(0) @map("index_attempts")
+  nextIndexAt    DateTime  @map("next_index_at") @db.Timestamptz(3)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt, id])
+  @@index([embeddingModel, nextIndexAt])
+  @@map("memories")
+}

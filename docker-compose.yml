@@ -1,0 +1,24 @@
+# Local database for Recuerda: Postgres 17 with the pgvector extension.
+name: recuerda
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: recuerda
+      POSTGRES_USER: recuerda
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-recuerda_local}
+    ports:
+      # Reachable from this machine only.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U recuerda -d recuerda"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:
