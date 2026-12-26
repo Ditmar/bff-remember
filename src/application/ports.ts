@@ -104,7 +104,13 @@ export interface IdentityRepository {
   attemptCode(id: string, now: Date, maxAttempts: number): Promise<{ email: string; hash: string } | null>
   /** Returns false if someone already used it. */
   useCode(id: string, now: Date): Promise<boolean>
-  ensureUser(email: string): Promise<User>
+  /**
+   * The account of someone who proved that the email is theirs. The first time,
+   * it closes the sessions opened without proof: they may be somebody else's.
+   */
+  ensureVerifiedUser(email: string, now: Date): Promise<User>
+  /** The account of an email that nobody has proved to own, or null if someone has. */
+  ensureUnverifiedUser(email: string): Promise<User | null>
   deleteUser(id: string): Promise<void>
   createSession(userId: string, session: NewSession): Promise<void>
   /**
@@ -115,6 +121,13 @@ export interface IdentityRepository {
   rotateSession(refreshHash: string, session: NewSession, now: Date, graceSince: Date): Promise<User | null>
   findSession(accessHash: string, now: Date): Promise<Identity | null>
   deleteSession(id: string): Promise<void>
+}
+
+export interface FlagRepository {
+  /** Only the flags that are not in their default value. */
+  changed(): Promise<ReadonlyMap<string, boolean>>
+  set(key: string, enabled: boolean, now: Date): Promise<void>
+  reset(key: string): Promise<void>
 }
 
 export interface EmailSender {

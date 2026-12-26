@@ -1,0 +1,30 @@
+interface FlagDefinition {
+  /** What it is until someone changes it. Choose the safe value: it is also used if the flags can't be read. */
+  readonly enabled: boolean
+  /** The app needs to know it. Anyone can read these. */
+  readonly sentToApp: boolean
+  readonly description: string
+}
+
+/**
+ * Every feature that can be turned on and off without deploying. To add one,
+ * write it here and ask `flags.isOn('yourFlag')` where it matters.
+ */
+export const flagDefinitions = {
+  emailVerification: {
+    enabled: true,
+    sentToApp: true,
+    description:
+      'Signing in needs a code sent by email. When off, whoever writes an email gets into its account, unless it was verified before.',
+  },
+} as const satisfies Record<string, FlagDefinition>
+
+export type Flag = keyof typeof flagDefinitions
+export type FlagValues = Record<Flag, boolean>
+
+export const flagNames = Object.keys(flagDefinitions) as Flag[]
+
+/** The environment variable that fixes a flag: FLAG_EMAIL_VERIFICATION for emailVerification. */
+export const variableOf = (flag: Flag): string => `FLAG_${flag.replace(/[A-Z]/g, '_$&').toUpperCase()}`
+
+export const isFlag = (name: string): name is Flag => Object.hasOwn(flagDefinitions, name)

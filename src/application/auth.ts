@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto'
 import { AppError } from '../domain/errors.ts'
+import type { Flags } from './flags.ts'
 import type {
   Clock,
   EmailSender,
@@ -40,6 +41,7 @@ export class Auth implements IdentityProvider {
     private readonly repository: IdentityRepository,
     private readonly email: EmailSender,
     private readonly secret: string,
+    private readonly flags: Flags,
     private readonly logger: Logger,
     private readonly clock: Clock = () => new Date(),
   ) {}
@@ -79,10 +81,17 @@ export class Auth implements IdentityProvider {
       (await this.repository.useCode(codeId, now))
     if (!valid) throw new AppError('invalid_code', "That code isn't right or has expired.")
 
-    const user = await this.repository.ensureUser(stored.email)
-    const { session, tokens } = newSession(now)
-    await this.repository.createSession(user.id, session)
-    return { ...tokens, user }
+    return this.openSession(await this.repository.ensureVerifiedUser(stored.email, now), now)
+  }
+
+  /**
+   * Only while the emailVerification flag is off. An account whose email was
+   * verified still needs a code: turning the flag off must not open it to anyone.
+   */
+  async signInWithoutCode(email: string): Promise<Tokens> {
+    const user = (await this.flags.isOn('emailVerification')) ? null : await this.repository.ensureUnverifiedUser(email)
+    if (!user) throw new AppError('code_required', 'Sign in with a code sent to your email.')
+    return this.openSession(user, this.clock())
   }
 
   async refresh(refreshToken: string): Promise<Tokens> {
@@ -105,6 +114,12 @@ export class Auth implements IdentityProvider {
   /** Deletes the account with all its memories and sessions. */
   deleteAccount(userId: string): Promise<void> {
     return this.repository.deleteUser(userId)
+  }
+
+  private async openSession(user: User, now: Date): Promise<Tokens> {
+    const { session, tokens } = newSession(now)
+    await this.repository.createSession(user.id, session)
+    return { ...tokens, user }
   }
 
   /** Keyed: six digits, or an IP, are guessed in no time from a plain hash. */

@@ -42,6 +42,20 @@ export function authRoutes({ auth, identity }: Services): FastifyPluginAsync {
     )
 
     app.post(
+      '/auth/sessions/without-code',
+      {
+        config: perMinute(10),
+        schema: {
+          tags,
+          summary: 'Sign in with just the email, while the emailVerification flag is off. 403 means that a code is needed',
+          body: z.strictObject({ email }),
+          response: { 200: sessionOutput, '4xx': errorOutput },
+        },
+      },
+      async (req) => auth.signInWithoutCode(req.body.email),
+    )
+
+    app.post(
       '/auth/sessions/refresh',
       {
         config: perMinute(30),

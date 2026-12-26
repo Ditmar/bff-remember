@@ -40,6 +40,7 @@
     "dev": "tsx watch src/main.ts",
     "build": "prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
+    "flags": "tsx src/flags.ts",
     "typecheck": "tsc",
     "test": "vitest run",
     "db:up": "docker compose up -d --wait",

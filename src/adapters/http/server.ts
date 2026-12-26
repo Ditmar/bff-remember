@@ -6,16 +6,19 @@ import swaggerUi from '@fastify/swagger-ui'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import type { Auth } from '../../application/auth.ts'
+import type { Flags } from '../../application/flags.ts'
 import type { Memories } from '../../application/memories.ts'
 import type { IdentityProvider } from '../../application/ports.ts'
 import type { Search } from '../../application/search.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
+import { flagRoutes } from './flag-routes.ts'
 import { memoryRoutes } from './memory-routes.ts'
 
 export interface Services {
   auth: Auth
   identity: IdentityProvider
+  flags: Flags
   memories: Memories
   search: Search
   /** Throws if the database does not respond. */
@@ -59,6 +62,7 @@ export async function createServer(services: Services, options: ServerOptions): 
     await services.checkHealth()
     return { status: 'ok' }
   })
+  await app.register(flagRoutes(services), { prefix: '/v1' })
   await app.register(authRoutes(services), { prefix: '/v1' })
   await app.register(memoryRoutes(services), { prefix: '/v1' })
   return app
