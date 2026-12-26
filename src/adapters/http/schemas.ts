@@ -15,6 +15,12 @@ const detail = words
   .transform((v) => v || null)
 const text = words.min(1, 'Write what you want to remember.').max(4000)
 const task = z.strictObject({ dueAt: date.nullable() }).nullable()
+const language = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z]{2,3}$/, 'Use a language code, like es or en.')
+  .describe('Language of the text, such as es or en. Keyword search reads the memory in it')
 
 export const newMemory = z.strictObject({
   id: z.uuid().toLowerCase().optional().describe('UUID made by the app; makes retries safe'),
@@ -23,6 +29,7 @@ export const newMemory = z.strictObject({
   place: detail.optional(),
   item: detail.optional(),
   task: task.optional(),
+  language: language.optional(),
 })
 
 export const memoryChanges = z
@@ -32,6 +39,7 @@ export const memoryChanges = z
     place: detail.optional(),
     item: detail.optional(),
     task: task.optional(),
+    language: language.optional(),
     updatedAt: date.describe('As last received. If the memory has changed since then, the answer is 409'),
   })
   .refine((c) => Object.keys(c).length > 1, 'Send at least one change.')
@@ -43,6 +51,7 @@ export const memoryOutput = z.object({
   place: z.string().nullable(),
   item: z.string().nullable(),
   task: z.object({ dueAt: z.string().nullable(), completedAt: z.string().nullable() }).nullable(),
+  language: z.string().nullable().describe("null if it was saved without one: the server's default is used"),
   indexed: z.boolean().describe('false while it cannot be found by meaning yet'),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -74,6 +83,7 @@ export function present(m: Memory): z.infer<typeof memoryOutput> {
       dueAt: m.task.dueAt?.toISOString() ?? null,
       completedAt: m.task.completedAt?.toISOString() ?? null,
     },
+    language: m.language,
     indexed: m.indexed,
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),

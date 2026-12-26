@@ -37,7 +37,8 @@ export async function compose(
   const email = overrides.email ?? chooseEmail(config)
 
   const db = connect(config.DATABASE_URL)
-  const repository = new PrismaMemories(db, config.SEARCH_LANGUAGE, embeddings.model)
+  const defaultLanguage = config.SEARCH_LANGUAGE === 'spanish' ? 'es' : 'en'
+  const repository = new PrismaMemories(db, defaultLanguage, embeddings.model)
   const indexer = new Indexer(repository, embeddings, logger, clock)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, logger, clock)
 

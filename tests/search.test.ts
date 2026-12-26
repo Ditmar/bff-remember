@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, describe, expect, test } from 'vitest'
 import type { EmbeddingGenerator } from '../src/application/ports.ts'
 import { plusMinutes, startApi, type Api } from './helpers.ts'
 
@@ -145,4 +145,65 @@ test('symbols in the query do not break the search', async () => {
   for (const query of ["'", '&|!()', '???', 'bread & | cheese', "o'reilly:*", 'http://a.com/?x=1&y=2']) {
     expect((await ana.call('POST', '/search', { query })).status, query).toBe(200)
   }
+})
+
+describe('each memory is read in its own language', () => {
+  /** Only keywords: the model is down. */
+  async function keywordsOnly(env: Record<string, string> = {}) {
+    const embeddings = byTopic()
+    embeddings.down = true
+    api = await startApi({ embeddings }, env)
+    return api.signIn()
+  }
+
+  test('Spanish finds other forms of a word, and common words match nothing', async () => {
+    const ana = await keywordsOnly()
+    await ana.call('POST', '/memories', { text: 'Dejé las llaves en el cajón', language: 'es' })
+    await ana.call('POST', '/memories', { text: 'Le presté la escalera a Carlos', language: 'es' })
+    const { body } = await ana.call('POST', '/search', { query: '¿Dónde está la llave?' })
+    expect(texts(body)).toEqual(['Dejé las llaves en el cajón'])
+  })
+
+  test('one account can have memories in several languages', async () => {
+    const ana = await keywordsOnly()
+    await ana.call('POST', '/memories', { text: 'Le presté mi escalera a Carlos', language: 'es' })
+    await ana.call('POST', '/memories', { text: 'Left the keys in the blue box', language: 'en' })
+    const find = async (query: string) => texts((await ana.call('POST', '/search', { query })).body)
+    expect(await find('escaleras')).toEqual(['Le presté mi escalera a Carlos'])
+    expect(await find('key')).toEqual(['Left the keys in the blue box'])
+  })
+
+  test('without a language, the default of the server is used', async () => {
+    const ana = await keywordsOnly({ SEARCH_LANGUAGE: 'spanish' })
+    const { body: created } = await ana.call('POST', '/memories', { text: 'Dejé las llaves en el cajón' })
+    expect(created.language).toBeNull()
+    const { body } = await ana.call('POST', '/search', { query: 'llave' })
+    expect(texts(body)).toEqual(['Dejé las llaves en el cajón'])
+  })
+
+  test('a language without its own rules is still found word by word', async () => {
+    const ana = await keywordsOnly()
+    await ana.call('POST', '/memories', { text: 'Klucze są w szufladzie', language: 'pl' })
+    expect(texts((await ana.call('POST', '/search', { query: 'klucze' })).body)).toEqual(['Klucze są w szufladzie'])
+  })
+
+  test('editing the text can change the language', async () => {
+    const ana = await keywordsOnly()
+    const { body: created } = await ana.call('POST', '/memories', { text: 'Left the keys in the drawer', language: 'en' })
+    expect(created.language).toBe('en')
+    const { body: edited } = await ana.call('PATCH', `/memories/${created.id}`, {
+      text: 'Dejé las llaves en el cajón',
+      language: 'ES',
+      updatedAt: created.updatedAt,
+    })
+    expect(edited.language).toBe('es')
+    expect(texts((await ana.call('POST', '/search', { query: 'llave' })).body)).toEqual(['Dejé las llaves en el cajón'])
+  })
+
+  test('explains a language that is not a code', async () => {
+    const ana = await keywordsOnly()
+    const { status, body } = await ana.call('POST', '/memories', { text: 'Hola', language: 'español' })
+    expect(status).toBe(400)
+    expect(body.error.fields).toEqual({ language: 'Use a language code, like es or en.' })
+  })
 })

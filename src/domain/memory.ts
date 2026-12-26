@@ -1,4 +1,5 @@
 import { AppError } from './errors.ts'
+import type { Language } from './language.ts'
 
 export interface Task {
   dueAt: Date | null
@@ -14,6 +15,8 @@ export interface Memory {
   place: string | null
   item: string | null
   task: Task | null
+  /** Null for memories saved before the app said it: the server's default language is used. */
+  language: Language | null
   indexed: boolean
   createdAt: Date
   updatedAt: Date
@@ -25,6 +28,7 @@ export interface MemoryInput {
   place?: string | null | undefined
   item?: string | null | undefined
   task?: { dueAt: Date | null } | null | undefined
+  language?: Language | undefined
 }
 
 export type MemoryChanges = { [K in keyof MemoryInput]?: MemoryInput[K] | undefined }
@@ -39,6 +43,7 @@ export function createMemory(id: string, userId: string, input: MemoryInput, now
     place: input.place ?? null,
     item: input.item ?? null,
     task: input.task ? { dueAt: input.task.dueAt, completedAt: null } : null,
+    language: input.language ?? null,
     indexed: false,
     createdAt: now,
     updatedAt: now,
@@ -52,6 +57,7 @@ export function editMemory(current: Memory, changes: MemoryChanges, now: Date): 
     person: changes.person === undefined ? current.person : changes.person,
     place: changes.place === undefined ? current.place : changes.place,
     item: changes.item === undefined ? current.item : changes.item,
+    language: changes.language ?? current.language,
     updatedAt: now,
   }
   if (changes.task === null) {

@@ -66,6 +66,8 @@ To replace the database or the identity provider (Supabase, for example), write 
 
 Each search combines meaning (vectors) with keywords. Vectors are computed in the background, so saving never waits, and keywords still work if the provider is down.
 
+Keywords are read in the language of each memory: the app sends it as `language` (`es`, `en`…) when it saves a memory or changes its text. With it, "llave" finds "llaves", and words like "la" or "the" match nothing. Memories saved without one use `SEARCH_LANGUAGE`. Languages that Postgres has no rules for are compared word by word.
+
 `EMBEDDINGS=local` only compares similar words. To search by meaning, use `EMBEDDINGS=voyage` with a `VOYAGE_API_KEY`; memories are then sent to Voyage. `VOYAGE_MIN_SIMILARITY` is an initial value: adjust it with real questions. Switching models indexes everything again by itself.
 
 Use Prisma 7: `prisma@latest` on npm is currently a release candidate of version 8 without `migrate dev`.

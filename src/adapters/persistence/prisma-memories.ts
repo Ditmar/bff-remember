@@ -1,12 +1,17 @@
 import type { IndexJob, IndexQueue, MemoryFilter, MemoryRepository, Page } from '../../application/ports.ts'
 import { AppError } from '../../domain/errors.ts'
+import { FALLBACK_CONFIGURATION, type Language, textSearchConfigurations } from '../../domain/language.ts'
 import { indexableContent, type Memory } from '../../domain/memory.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
 import type { PrismaClient } from './prisma.ts'
 
-export type SearchLanguage = 'english' | 'spanish'
-
 type Row = Prisma.MemoryGetPayload<object>
+
+/** The text search configuration of the language of `memory`, a code that may be null. */
+function configurationOf(memory: Prisma.Sql, defaultLanguage: Language): Prisma.Sql {
+  const cases = textSearchConfigurations().map(([code, name]) => Prisma.sql`WHEN ${code} THEN ${name}`)
+  return Prisma.sql`(CASE COALESCE(${memory}, ${defaultLanguage}) ${Prisma.join(cases, ' ')} ELSE ${FALLBACK_CONFIGURATION} END)::regconfig`
+}
 
 /*
  * There is no vector index on purpose: each search compares only one person's
@@ -16,7 +21,8 @@ type Row = Prisma.MemoryGetPayload<object>
 export class PrismaMemories implements MemoryRepository, IndexQueue {
   constructor(
     private readonly db: PrismaClient,
-    private readonly language: SearchLanguage,
+    /** For memories saved without a language. */
+    private readonly defaultLanguage: Language,
     /** Model in use: memories indexed with another one can't be found by meaning. */
     private readonly model: string,
   ) {}
@@ -97,19 +103,26 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   }
 
   async searchByKeywords(userId: string, query: string, limit: number): Promise<Memory[]> {
-    // One matching word is enough; memories that match more words come first.
+    // Each memory, and the question, are read in the language of that memory, so
+    // that both have the same stems. One matching word is enough; memories that
+    // match more words come first.
+    const configuration = configurationOf(Prisma.sql`m.language`, this.defaultLanguage)
     const ranked = await this.db.$queryRaw<{ id: string }[]>`
-      WITH query AS (
-        SELECT replace(plainto_tsquery(${this.language}::regconfig, ${query})::text, '&', '|')::tsquery AS q
+      WITH mine AS (
+        SELECT m.id, m.created_at, ${configuration} AS configuration,
+          concat_ws(' ', m.text, m.person, m.place, m.item) AS content
+        FROM memories m
+        WHERE m.user_id = ${userId}::uuid
       )
-      SELECT m.id
-      FROM memories m
-      CROSS JOIN query
+      SELECT mine.id
+      FROM mine
       CROSS JOIN LATERAL (
-        SELECT to_tsvector(${this.language}::regconfig, concat_ws(' ', m.text, m.person, m.place, m.item)) AS doc
+        SELECT
+          to_tsvector(mine.configuration, mine.content) AS doc,
+          replace(plainto_tsquery(mine.configuration, ${query})::text, '&', '|')::tsquery AS q
       ) d
-      WHERE m.user_id = ${userId}::uuid AND d.doc @@ query.q
-      ORDER BY ts_rank(d.doc, query.q) DESC, m.created_at DESC
+      WHERE d.doc @@ d.q
+      ORDER BY ts_rank(d.doc, d.q) DESC, mine.created_at DESC
       LIMIT ${limit}::int`
     return this.load(userId, ranked)
   }
@@ -168,6 +181,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       place: r.place,
       item: r.item,
       task: r.isTask ? { dueAt: r.dueAt, completedAt: r.completedAt } : null,
+      language: r.language,
       indexed: r.embeddingModel === this.model,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
@@ -184,6 +198,7 @@ function columns(m: Memory) {
     isTask: m.task !== null,
     dueAt: m.task?.dueAt ?? null,
     completedAt: m.task?.completedAt ?? null,
+    language: m.language,
     updatedAt: m.updatedAt,
   }
 }
