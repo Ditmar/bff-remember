@@ -53,13 +53,30 @@ export class PrismaIdentity implements IdentityRepository {
     return count === 1
   }
 
-  ensureUser(email: string): Promise<User> {
-    return this.db.user.upsert({
+  async ensureVerifiedUser(email: string, now: Date): Promise<User> {
+    const { emailVerifiedAt, ...user } = await this.db.user.upsert({
+      where: { email },
+      create: { email, emailVerifiedAt: now },
+      update: {},
+      select: { id: true, email: true, emailVerifiedAt: true },
+    })
+    if (!emailVerifiedAt) {
+      await this.db.$transaction([
+        this.db.user.updateMany({ where: { id: user.id }, data: { emailVerifiedAt: now } }),
+        this.db.session.deleteMany({ where: { userId: user.id } }),
+      ])
+    }
+    return user
+  }
+
+  async ensureUnverifiedUser(email: string): Promise<User | null> {
+    const { emailVerifiedAt, ...user } = await this.db.user.upsert({
       where: { email },
       create: { email },
       update: {},
-      select: { id: true, email: true },
+      select: { id: true, email: true, emailVerifiedAt: true },
     })
+    return emailVerifiedAt ? null : user
   }
 
   async deleteUser(id: string): Promise<void> {

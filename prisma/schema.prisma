@@ -10,13 +10,24 @@ datasource db {
 }
 
 model User {
-  id        String    @id @default(uuid()) @db.Uuid
-  email     String    @unique
-  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  sessions  Session[]
-  memories  Memory[]
+  id              String    @id @default(uuid()) @db.Uuid
+  email           String    @unique
+  /// When the person proved that the email is theirs, with a code. Null if they never did.
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  sessions        Session[]
+  memories        Memory[]
 
   @@map("users")
+}
+
+/// Only the flags changed from their default, which is in src/domain/flags.ts.
+model FeatureFlag {
+  key       String   @id
+  enabled   Boolean
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("feature_flags")
 }
 
 model LoginCode {
@@ -60,6 +71,8 @@ model Memory {
   isTask      Boolean   @default(false) @map("is_task")
   dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
   completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// ISO 639 code, such as "es". Null for memories saved before the app sent it.
+  language    String?
   createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime  @map("updated_at") @db.Timestamptz(3)
 

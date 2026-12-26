@@ -3,6 +3,7 @@ export type ErrorCode =
   | 'past_date'
   | 'unauthenticated'
   | 'invalid_code'
+  | 'code_required'
   | 'not_found'
   | 'conflict'
   | 'not_a_task'

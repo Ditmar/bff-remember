@@ -7,6 +7,7 @@ const STATUS: Record<ErrorCode, number> = {
   past_date: 422,
   unauthenticated: 401,
   invalid_code: 401,
+  code_required: 403,
   not_found: 404,
   conflict: 409,
   not_a_task: 409,

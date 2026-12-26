@@ -24,6 +24,7 @@ Interactive documentation: <http://localhost:3333/docs>. In development, login c
 | `npm run typecheck` | Checks the types |
 | `npm run db:migrate -- --name change` | Creates a migration after editing `prisma/schema.prisma` |
 | `npm run db:studio` | Browses the data |
+| `npm run flags` | Lists the feature flags, or changes one |
 | `npm run db:down` | Stops the database and keeps the data |
 
 To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that can be filled with test data.
@@ -34,8 +35,10 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | --- | --- |
 | `POST /v1/auth/codes` | Email a login code |
 | `POST /v1/auth/sessions` | Sign in with the code |
+| `POST /v1/auth/sessions/without-code` | Sign in with just the email, while the `emailVerification` flag is off |
 | `POST /v1/auth/sessions/refresh` | Renew the tokens |
 | `DELETE /v1/auth/sessions/current` | Sign out |
+| `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
 | `GET`, `POST /v1/memories` | List (`?status=pending` for to-dos) or save |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
@@ -62,9 +65,46 @@ src/composition.ts  Chooses the adapter for each port
 
 To replace the database or the identity provider (Supabase, for example), write an adapter for `MemoryRepository`, `IndexQueue`, `IdentityRepository` or `IdentityProvider`, and select it in `composition.ts`.
 
+## Feature flags
+
+Features that can be turned on and off. They are defined in `src/domain/flags.ts`, each with its default. The value of each one is the first of these:
+
+1. **Its environment variable**, `on` or `off`: `FLAG_EMAIL_VERIFICATION=off` for `emailVerification`. It is read when the server starts.
+2. **The database**, which only keeps the ones that were changed. Every server notices a change within 15 seconds, without deploying.
+3. **The default.**
+
+To change the database:
+
+```bash
+npm run flags                             # lists them
+npm run flags -- off emailVerification
+npm run flags -- reset emailVerification  # back to the default
+```
+
+After `npm run build`, `node dist/flags.js` does the same without the development tools: use it on the server.
+
+To add one:
+
+1. Write it in `flagDefinitions`, with a safe default and a description.
+2. Ask where it matters: `await flags.isOn('yourFlag')`. The API must check it too, not only the app: anyone can call the API.
+3. If the app needs it, set `sentToApp: true` and add it to `src/flags/flags.ts` of the app. Those flags are public.
+
+### `emailVerification`
+
+On by default: signing in needs the code sent by email. With `EMAIL=none`, for servers that cannot send email, it has to be off: `FLAG_EMAIL_VERIFICATION=off`.
+
+**While it is off, whoever writes an email gets into its account**, and can read and delete its memories. Use it for tests, not with real people. Two things limit the damage:
+
+- An account whose email was verified once always needs a code.
+- The first time someone signs in with a code, the sessions opened without one are closed. The memories saved in them stay.
+
+Turning it on again does not close the sessions already open.
+
 ## Search
 
 Each search combines meaning (vectors) with keywords. Vectors are computed in the background, so saving never waits, and keywords still work if the provider is down.
+
+Keywords are read in the language of each memory: the app sends it as `language` (`es`, `en`…) when it saves a memory or changes its text. With it, "llave" finds "llaves", and words like "la" or "the" match nothing. Memories saved without one use `SEARCH_LANGUAGE`. Languages that Postgres has no rules for are compared word by word.
 
 `EMBEDDINGS=local` only compares similar words. To search by meaning, use `EMBEDDINGS=voyage` with a `VOYAGE_API_KEY`; memories are then sent to Voyage. `VOYAGE_MIN_SIMILARITY` is an initial value: adjust it with real questions. Switching models indexes everything again by itself.
 
