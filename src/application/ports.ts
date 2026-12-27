@@ -16,6 +16,13 @@ export interface MemoryFilter {
   status: 'all' | 'pending'
   limit: number
   cursor?: string | undefined
+  /** To-dos whose date is in [dueFrom, dueTo), done or not: what there is on a day. Sorted by date. */
+  dueFrom?: Date | undefined
+  dueTo?: Date | undefined
+  /** The same detail, without minding capitals: "carlos" finds "Carlos", not "Carlos Pérez". */
+  person?: string | undefined
+  place?: string | undefined
+  item?: string | undefined
 }
 
 export interface MemoryRepository {

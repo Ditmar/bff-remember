@@ -44,16 +44,29 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
 
   async list(userId: string, filter: MemoryFilter): Promise<Page<Memory>> {
     const pending = filter.status === 'pending'
-    const base: Prisma.MemoryWhereInput = pending ? { userId, isTask: true, completedAt: null } : { userId }
+    const dated = filter.dueFrom !== undefined || filter.dueTo !== undefined
+    const byDue = pending || dated
+    const same = (value: string) => ({ equals: value, mode: 'insensitive' as const })
+    const base: Prisma.MemoryWhereInput = {
+      userId,
+      ...(pending && { isTask: true, completedAt: null }),
+      ...(dated && {
+        isTask: true,
+        dueAt: { ...(filter.dueFrom && { gte: filter.dueFrom }), ...(filter.dueTo && { lt: filter.dueTo }) },
+      }),
+      ...(filter.person && { person: same(filter.person) }),
+      ...(filter.place && { place: same(filter.place) }),
+      ...(filter.item && { item: same(filter.item) }),
+    }
     const cursor = filter.cursor === undefined ? undefined : parseCursor(filter.cursor)
-    const after = cursor && (pending ? afterDue(cursor) : afterCreated(cursor))
+    const after = cursor && (byDue ? afterDue(cursor) : afterCreated(cursor))
 
     const [total, rows] = await Promise.all([
       this.db.memory.count({ where: base }),
       this.db.memory.findMany({
         include: withPhotos,
         where: after ? { AND: [base, after] } : base,
-        orderBy: pending
+        orderBy: byDue
           ? [{ dueAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
           : [{ createdAt: 'desc' }, { id: 'desc' }],
         take: filter.limit + 1,
@@ -64,7 +77,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const hasMore = rows.length > filter.limit && last
     return {
       items: page.map((r) => this.toDomain(r)),
-      next: hasMore ? formatCursor(pending ? last.dueAt : last.createdAt, last.id) : null,
+      next: hasMore ? formatCursor(byDue ? last.dueAt : last.createdAt, last.id) : null,
       total,
     }
   }
