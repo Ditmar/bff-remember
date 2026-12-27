@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { AppError } from '../domain/errors.ts'
 import { imageTypeOf, MAX_PHOTO_BYTES, MAX_PHOTOS, type Photo } from '../domain/photo.ts'
 import type { Flags } from './flags.ts'
-import type { Clock, PhotoDeletionQueue, PhotoRepository, PhotoStorage } from './ports.ts'
+import type { Clock, Logger, PhotoDeletionQueue, PhotoRepository, PhotoStorage } from './ports.ts'
 
 /** Photos of memories. The files are in the storage; the database knows which belong to whom. */
 export class Photos {
@@ -12,6 +12,7 @@ export class Photos {
     /** Null when the server has none: then the photos flag is always off. */
     private readonly storage: PhotoStorage | null,
     private readonly flags: Flags,
+    private readonly logger: Logger,
     /** Signals that there are files to delete; does not wait for it. */
     private readonly notifyCleaner: () => void = () => {},
     private readonly clock: Clock = () => new Date(),
@@ -36,7 +37,8 @@ export class Photos {
     const photo = { id, memoryId, key: `${userId}/${randomUUID()}`, contentType, size: bytes.length, createdAt: this.clock() }
     try {
       await this.storage.put(photo.key, bytes, contentType)
-    } catch {
+    } catch (err) {
+      this.logger.error({ err, size: photo.size, contentType }, 'Could not save a photo file')
       throw new AppError('storage_failed', "We couldn't save the photo. Try again.")
     }
     const result = await this.repository.add(userId, photo, MAX_PHOTOS)

@@ -5,7 +5,7 @@ import { AppError } from '../../domain/errors.ts'
 import type { Memory } from '../../domain/memory.ts'
 import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
 import { identityOf, requireIdentity } from './identity.ts'
-import { errorOutput, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, words } from './schemas.ts'
+import { errorOutput, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, words } from './schemas.ts'
 import type { Services } from './server.ts'
 
 const base = { tags: ['memories'], security: [{ token: [] }] }
@@ -28,12 +28,9 @@ export function memoryRoutes({ memories, search, identity, photos }: Services): 
       {
         schema: {
           ...base,
-          summary: 'List memories: newest first, or pending to-dos by date',
-          querystring: z.object({
-            status: z.enum(['all', 'pending']).default('all'),
-            limit: z.coerce.number().int().min(1).max(100).default(30),
-            cursor: z.string().max(200).optional(),
-          }),
+          summary:
+            'List memories: newest first, or to-dos by date when asking for pending ones or for dates. The filters can be combined',
+          querystring: listQuery,
           response: {
             200: z.object({
               items: z.array(memoryOutput),

@@ -40,7 +40,7 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `DELETE /v1/auth/sessions/current` | Sign out |
 | `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
-| `GET`, `POST /v1/memories` | List (`?status=pending` for to-dos) or save |
+| `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
 | `POST /v1/memories/:id/complete` and `/reopen` | Complete or reopen a to-do |
 | `PUT`, `DELETE /v1/memories/:id/photos/:photoId` | Add or remove a photo |
@@ -53,6 +53,7 @@ What the app needs to know:
 - `POST /auth/codes` returns a `codeId`, needed to sign in along with the code.
 - Access tokens last 15 minutes. Run one refresh at a time.
 - Create the `id` of each new memory in the app, so that retrying never duplicates it.
+- To ask what there is on a day, send its start and the start of the next one in the time zone of the phone: `dueFrom=2026-12-28T00:00:00-04:00&dueTo=2026-12-29T00:00:00-04:00`. It brings the to-dos of that day, done or not, by time. `person`, `place` and `item` find the same detail without minding capitals: `carlos` finds `Carlos`, not `Carlos Pérez`.
 - When editing, send the `updatedAt` you last received. A 409 means it changed on another device: load it again.
 - Photos are sent one at a time, as the raw image (`Content-Type: image/jpeg`, `png` or `webp`), with an `id` made in the app too. Each memory returns them in `photos`, oldest first, each with a `url` that works for an hour.
 

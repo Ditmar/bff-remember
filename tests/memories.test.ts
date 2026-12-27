@@ -160,3 +160,56 @@ describe('pages', () => {
     expect((await ana.call('GET', `/memories?cursor=${oddYear}`)).status).toBe(400)
   })
 })
+
+describe('filters', () => {
+  const texts = (body: { items: { text: string }[] }) => body.items.map((m) => m.text)
+
+  test('by date: the to-dos of a day, done or not, sorted by time', async () => {
+    const ana = await api.signIn()
+    const at = (minutes: number) => plusMinutes(api.clock.now, minutes).toISOString()
+    const save = (text: string, dueAt: string | null) => ana.call('POST', '/memories', { text, task: { dueAt } })
+    await save('dentist', at(26 * 60))
+    await save('call Ana', at(25 * 60))
+    const done = await save('pay the bill', at(30 * 60))
+    await ana.call('POST', `/memories/${done.body.id}/complete`)
+    await save('next day', at(50 * 60))
+    await save('no date', null)
+    await ana.call('POST', '/memories', { text: 'note' })
+    const day = `dueFrom=${encodeURIComponent(at(24 * 60))}&dueTo=${encodeURIComponent(at(48 * 60))}`
+
+    const { body } = await ana.call('GET', `/memories?${day}`)
+    expect(texts(body)).toEqual(['call Ana', 'dentist', 'pay the bill'])
+    expect(body.total).toBe(3)
+    expect(texts((await ana.call('GET', `/memories?${day}&status=pending`)).body)).toEqual(['call Ana', 'dentist'])
+    expect(texts((await ana.call('GET', `/memories?${day}&limit=2`)).body)).toEqual(['call Ana', 'dentist'])
+    const next = (await ana.call('GET', `/memories?${day}&limit=2`)).body.next
+    expect(texts((await ana.call('GET', `/memories?${day}&limit=2&cursor=${next}`)).body)).toEqual(['pay the bill'])
+  })
+
+  test('by person, place or item, without minding capitals, and together', async () => {
+    const ana = await api.signIn()
+    await ana.call('POST', '/memories', { text: 'Lent the ladder', person: 'Carlos', item: 'Ladder' })
+    await ana.call('POST', '/memories', { text: 'Lent a book', person: 'Carlos Pérez', item: 'Book' })
+    await ana.call('POST', '/memories', { text: 'Keys in the drawer', place: 'Kitchen', item: 'Keys' })
+    const bea = await api.signIn()
+    await bea.call('POST', '/memories', { text: 'Not mine', person: 'Carlos' })
+
+    expect(texts((await ana.call('GET', '/memories?person=carlos')).body)).toEqual(['Lent the ladder'])
+    expect(texts((await ana.call('GET', '/memories?place=KITCHEN')).body)).toEqual(['Keys in the drawer'])
+    expect(texts((await ana.call('GET', `/memories?person=${encodeURIComponent('Carlos Pérez')}`)).body)).toEqual([
+      'Lent a book',
+    ])
+    expect((await ana.call('GET', '/memories?person=Carlos&item=Book')).body.total).toBe(0)
+    expect((await ana.call('GET', '/memories?person=Carlos&item=ladder')).body.total).toBe(1)
+  })
+
+  test('explains a range that ends before it starts, or a date without a time zone', async () => {
+    const ana = await api.signIn()
+    const from = plusMinutes(api.clock.now, 60).toISOString()
+    const to = api.clock.now.toISOString()
+    const backwards = await ana.call('GET', `/memories?dueFrom=${from}&dueTo=${to}`)
+    expect(backwards.status).toBe(400)
+    expect(backwards.body.error.fields).toEqual({ dueTo: 'It has to be after dueFrom.' })
+    expect((await ana.call('GET', '/memories?dueFrom=2026-12-28')).status).toBe(400)
+  })
+})

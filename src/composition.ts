@@ -64,7 +64,7 @@ export async function compose(
       auth,
       identity: auth,
       flags,
-      photos: new Photos(photoRepository, photoRepository, photoStorage, flags, cleaner.notify, clock),
+      photos: new Photos(photoRepository, photoRepository, photoStorage, flags, logger, cleaner.notify, clock),
       memories: new Memories(repository, indexer.notify, clock),
       search: new Search(repository, embeddings, logger),
       checkHealth: async () => {

@@ -15,6 +15,23 @@ const detail = words
   .nullable()
   .transform((v) => v || null)
 const text = words.min(1, 'Write what you want to remember.').max(4000)
+const detailFilter = words.min(1).max(120).optional()
+
+export const listQuery = z
+  .object({
+    status: z.enum(['all', 'pending']).default('all').describe('`pending`: only the to-dos not done yet'),
+    limit: z.coerce.number().int().min(1).max(100).default(30),
+    cursor: z.string().max(200).optional(),
+    dueFrom: date.optional().describe('To-dos whose date is at this instant or later, done or not'),
+    dueTo: date.optional().describe('…and before this one. For a day, its start and the start of the next one'),
+    person: detailFilter.describe('Memories with this person, without minding capitals'),
+    place: detailFilter.describe('…with this place'),
+    item: detailFilter.describe('…with this item'),
+  })
+  .refine((q) => !q.dueFrom || !q.dueTo || q.dueFrom < q.dueTo, {
+    path: ['dueTo'],
+    message: 'It has to be after dueFrom.',
+  })
 const task = z.strictObject({ dueAt: date.nullable() }).nullable()
 const language = z
   .string()
