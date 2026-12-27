@@ -17,6 +17,11 @@ export const flagDefinitions = {
     description:
       'Signing in needs a code sent by email. When off, whoever writes an email gets into its account, unless it was verified before.',
   },
+  photos: {
+    enabled: true,
+    sentToApp: true,
+    description: 'People can add photos to their memories. It is always off on a server without a photo storage (PHOTOS_BUCKET).',
+  },
 } as const satisfies Record<string, FlagDefinition>
 
 export type Flag = keyof typeof flagDefinitions

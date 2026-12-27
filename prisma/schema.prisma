@@ -78,14 +78,39 @@ model Memory {
 
   // Indexing. The vector is read and written with SQL: Prisma 7 has no such type.
   embedding      Unsupported("vector(1024)")?
-  embeddingModel String?   @map("embedding_model")
+  embeddingModel String?                      @map("embedding_model")
   /// Grows when the content changes, so a vector of old text is never stored.
-  revision       Int       @default(1)
-  indexAttempts  Int       @default(0) @map("index_attempts")
-  nextIndexAt    DateTime  @map("next_index_at") @db.Timestamptz(3)
-  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  revision       Int                          @default(1)
+  indexAttempts  Int                          @default(0) @map("index_attempts")
+  nextIndexAt    DateTime                     @map("next_index_at") @db.Timestamptz(3)
+  user           User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photos         Photo[]
 
   @@index([userId, createdAt, id])
   @@index([embeddingModel, nextIndexAt])
   @@map("memories")
+}
+
+model Photo {
+  id          String   @id @db.Uuid
+  memoryId    String   @map("memory_id") @db.Uuid
+  /// Where the storage keeps the file. Deleting the row queues the file for deletion: see the migration.
+  key         String   @unique
+  contentType String   @map("content_type")
+  size        Int
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+  memory      Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@index([memoryId, createdAt])
+  @@map("photos")
+}
+
+/// Files to delete from the storage. The database adds one each time a photo is deleted.
+model PhotoDeletion {
+  key           String   @id
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+
+  @@index([nextAttemptAt])
+  @@map("photo_deletions")
 }

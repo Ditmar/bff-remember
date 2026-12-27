@@ -51,4 +51,10 @@ describe('configuration', () => {
     expect(() => readConfig({ ...minimal, EMBEDDINGS: 'voyage', VOYAGE_API_KEY: '' })).toThrow(/VOYAGE_API_KEY/)
     expect(() => readConfig({ ...minimal, CODE_SECRET: 'short' })).toThrow(/CODE_SECRET/)
   })
+  test('wants the photo endpoint without the bucket in it', () => {
+    const photos = { PHOTOS_BUCKET: 'recuerda', PHOTOS_ACCESS_KEY_ID: 'id', PHOTOS_SECRET_ACCESS_KEY: 'secret' }
+    const endpoint = 'https://account.r2.cloudflarestorage.com'
+    expect(() => readConfig({ ...minimal, ...photos, PHOTOS_ENDPOINT: `${endpoint}/recuerda` })).toThrow(/PHOTOS_ENDPOINT/)
+    expect(readConfig({ ...minimal, ...photos, PHOTOS_ENDPOINT: endpoint }).PHOTOS_BUCKET).toBe('recuerda')
+  })
 })

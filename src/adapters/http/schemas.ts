@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Memory } from '../../domain/memory.ts'
+import type { Photo } from '../../domain/photo.ts'
 
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
 
@@ -44,6 +45,11 @@ export const memoryChanges = z
   })
   .refine((c) => Object.keys(c).length > 1, 'Send at least one change.')
 
+export const photoOutput = z.object({
+  id: z.string(),
+  url: z.string().describe('Works without the token for one to two hours. It stays the same during each hour'),
+})
+
 export const memoryOutput = z.object({
   id: z.string(),
   text: z.string(),
@@ -52,6 +58,7 @@ export const memoryOutput = z.object({
   item: z.string().nullable(),
   task: z.object({ dueAt: z.string().nullable(), completedAt: z.string().nullable() }).nullable(),
   language: z.string().nullable().describe("null if it was saved without one: the server's default is used"),
+  photos: z.array(photoOutput).describe('The oldest first'),
   indexed: z.boolean().describe('false while it cannot be found by meaning yet'),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -72,7 +79,15 @@ export const errorOutput = z.object({
   }),
 })
 
-export function present(m: Memory): z.infer<typeof memoryOutput> {
+export type PhotoUrl = (photo: Photo) => Promise<string | null>
+
+export async function presentPhoto(photo: Photo, urlOf: PhotoUrl): Promise<z.infer<typeof photoOutput> | null> {
+  const url = await urlOf(photo)
+  return url === null ? null : { id: photo.id, url }
+}
+
+export async function present(m: Memory, urlOf: PhotoUrl): Promise<z.infer<typeof memoryOutput>> {
+  const photos = await Promise.all(m.photos.map((photo) => presentPhoto(photo, urlOf)))
   return {
     id: m.id,
     text: m.text,
@@ -84,6 +99,7 @@ export function present(m: Memory): z.infer<typeof memoryOutput> {
       completedAt: m.task.completedAt?.toISOString() ?? null,
     },
     language: m.language,
+    photos: photos.filter((photo) => photo !== null),
     indexed: m.indexed,
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),

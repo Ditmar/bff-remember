@@ -43,6 +43,7 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `GET`, `POST /v1/memories` | List (`?status=pending` for to-dos) or save |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
 | `POST /v1/memories/:id/complete` and `/reopen` | Complete or reopen a to-do |
+| `PUT`, `DELETE /v1/memories/:id/photos/:photoId` | Add or remove a photo |
 | `POST /v1/search` | Find memories by asking |
 
 Errors look like `{ "error": { "code", "message", "fields"? } }`.
@@ -53,6 +54,7 @@ What the app needs to know:
 - Access tokens last 15 minutes. Run one refresh at a time.
 - Create the `id` of each new memory in the app, so that retrying never duplicates it.
 - When editing, send the `updatedAt` you last received. A 409 means it changed on another device: load it again.
+- Photos are sent one at a time, as the raw image (`Content-Type: image/jpeg`, `png` or `webp`), with an `id` made in the app too. Each memory returns them in `photos`, oldest first, each with a `url` that works for an hour.
 
 ## Architecture
 
@@ -99,6 +101,22 @@ On by default: signing in needs the code sent by email. With `EMAIL=none`, for s
 - The first time someone signs in with a code, the sessions opened without one are closed. The memories saved in them stay.
 
 Turning it on again does not close the sessions already open.
+
+### `photos`
+
+On by default, but only when photos can be stored (`PHOTOS_BUCKET`). Without storage it is always off, and `FLAG_PHOTOS=on` stops the server from starting.
+
+## Photos
+
+They are kept in a bucket that speaks the S3 API: Cloudflare R2, whose downloads cost nothing. To set it up in Cloudflare:
+
+1. **R2 → Create bucket**, for example `recuerda-photos`. Leave it private: the API gives the app links signed for an hour.
+2. **R2 → Manage API tokens → Create API token**, with *Object Read & Write* on that bucket only. Copy the access key and the secret: the secret is shown once.
+3. Set `PHOTOS_ENDPOINT` to `https://<account id>.r2.cloudflarestorage.com`, along with `PHOTOS_BUCKET`, `PHOTOS_ACCESS_KEY_ID` and `PHOTOS_SECRET_ACCESS_KEY`.
+
+Each memory takes up to 4 photos of up to 5 MB. The API checks that the bytes are an image, whatever the `Content-Type` says. A photo sent again with the same `id` is not stored twice.
+
+Deleting a photo, a memory or the account deletes its files in the background: the database keeps a list, so a file is not lost if the bucket is down; it is tried again later.
 
 ## Search
 

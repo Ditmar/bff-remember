@@ -1,17 +1,26 @@
 import type { FastifyPluginAsync } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
+import { AppError } from '../../domain/errors.ts'
+import type { Memory } from '../../domain/memory.ts'
+import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
 import { identityOf, requireIdentity } from './identity.ts'
-import { errorOutput, memoryChanges, memoryOutput, newMemory, present, words } from './schemas.ts'
+import { errorOutput, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, words } from './schemas.ts'
 import type { Services } from './server.ts'
 
 const base = { tags: ['memories'], security: [{ token: [] }] }
 const params = z.object({ id: z.uuid().toLowerCase() })
 const oneMemory = { 200: memoryOutput, '4xx': errorOutput }
+const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
-export function memoryRoutes({ memories, search, identity }: Services): FastifyPluginAsync {
+export function memoryRoutes({ memories, search, identity, photos }: Services): FastifyPluginAsync {
+  const show = (memory: Memory) => present(memory, photos.urlOf)
   return async (root) => {
     requireIdentity(root, identity)
+    // Photos arrive as they are, not inside JSON.
+    root.addContentTypeParser(/^image\//, { parseAs: 'buffer', bodyLimit: MAX_PHOTO_BYTES }, (_req, body, done) =>
+      done(null, body),
+    )
     const app = root.withTypeProvider<ZodTypeProvider>()
 
     app.get(
@@ -37,7 +46,7 @@ export function memoryRoutes({ memories, search, identity }: Services): FastifyP
       },
       async (req) => {
         const page = await memories.list(identityOf(req).id, req.query)
-        return { ...page, items: page.items.map(present) }
+        return { ...page, items: await Promise.all(page.items.map(show)) }
       },
     )
 
@@ -54,12 +63,12 @@ export function memoryRoutes({ memories, search, identity }: Services): FastifyP
       async (req, res) => {
         const { id, ...input } = req.body
         const { memory, isNew } = await memories.create(identityOf(req).id, input, id)
-        return res.status(isNew ? 201 : 200).send(present(memory))
+        return res.status(isNew ? 201 : 200).send(await show(memory))
       },
     )
 
     app.get('/memories/:id', { schema: { ...base, params, response: oneMemory } }, async (req) =>
-      present(await memories.get(identityOf(req).id, req.params.id)),
+      show(await memories.get(identityOf(req).id, req.params.id)),
     )
 
     app.patch(
@@ -67,7 +76,7 @@ export function memoryRoutes({ memories, search, identity }: Services): FastifyP
       { schema: { ...base, params, body: memoryChanges, response: oneMemory } },
       async (req) => {
         const { updatedAt, ...changes } = req.body
-        return present(await memories.edit(identityOf(req).id, req.params.id, changes, updatedAt))
+        return show(await memories.edit(identityOf(req).id, req.params.id, changes, updatedAt))
       },
     )
 
@@ -78,9 +87,39 @@ export function memoryRoutes({ memories, search, identity }: Services): FastifyP
 
     for (const [action, completed] of [['complete', true], ['reopen', false]] as const) {
       app.post(`/memories/:id/${action}`, { schema: { ...base, params, response: oneMemory } }, async (req) =>
-        present(await memories.setCompleted(identityOf(req).id, req.params.id, completed)),
+        show(await memories.setCompleted(identityOf(req).id, req.params.id, completed)),
       )
     }
+
+    app.put(
+      '/memories/:id/photos/:photoId',
+      {
+        bodyLimit: MAX_PHOTO_BYTES,
+        config: { rateLimit: { max: 30, timeWindow: '1 minute' } },
+        schema: {
+          ...base,
+          summary: `Add a photo, up to ${MAX_PHOTOS} per memory. The body is the image itself (JPEG, PNG or WebP, at most ${MAX_PHOTO_BYTES / 1024 / 1024} MB) with its Content-Type. The id is made by the app, so retrying never adds it twice`,
+          params: photoParams,
+          response: { 200: photoOutput, 201: photoOutput, '4xx': errorOutput },
+        },
+      },
+      async (req, res) => {
+        if (!Buffer.isBuffer(req.body)) throw new AppError('invalid_photo', 'Use a photo in JPEG, PNG or WebP.')
+        const { id, photoId } = req.params
+        const { photo, isNew } = await photos.add(identityOf(req).id, id, photoId, req.body)
+        const shown = await presentPhoto(photo, photos.urlOf)
+        return res.status(isNew ? 201 : 200).send(shown!)
+      },
+    )
+
+    app.delete(
+      '/memories/:id/photos/:photoId',
+      { schema: { ...base, summary: 'Remove a photo', params: photoParams } },
+      async (req, res) => {
+        await photos.remove(identityOf(req).id, req.params.id, req.params.photoId)
+        return res.status(204).send()
+      },
+    )
 
     app.post(
       '/search',
@@ -109,7 +148,8 @@ export function memoryRoutes({ memories, search, identity }: Services): FastifyP
       },
       async (req) => {
         const { mode, results } = await search.find(identityOf(req).id, req.body.query, req.body.limit)
-        return { mode, results: results.map((r) => ({ memory: present(r.memory), highlights: r.highlights })) }
+        const shown = await Promise.all(results.map(async (r) => ({ memory: await show(r.memory), highlights: r.highlights })))
+        return { mode, results: shown }
       },
     )
   }

@@ -4,8 +4,10 @@ import { NoEmail } from './adapters/email/none.ts'
 import { SmtpEmail } from './adapters/email/smtp.ts'
 import { LocalEmbeddings } from './adapters/embeddings/local.ts'
 import { VoyageEmbeddings } from './adapters/embeddings/voyage.ts'
+import { S3PhotoStorage } from './adapters/storage/s3.ts'
 import { createServer } from './adapters/http/server.ts'
 import { PrismaFlags } from './adapters/persistence/prisma-flags.ts'
+import { PrismaPhotos } from './adapters/persistence/prisma-photos.ts'
 import { PrismaIdentity } from './adapters/persistence/prisma-identity.ts'
 import { PrismaMemories } from './adapters/persistence/prisma-memories.ts'
 import { connect } from './adapters/persistence/prisma.ts'
@@ -13,7 +15,9 @@ import { Auth } from './application/auth.ts'
 import { Flags } from './application/flags.ts'
 import { Indexer } from './application/indexer.ts'
 import { Memories } from './application/memories.ts'
-import type { Clock, EmailSender, EmbeddingGenerator } from './application/ports.ts'
+import { PhotoCleaner } from './application/photo-cleaner.ts'
+import { Photos } from './application/photos.ts'
+import type { Clock, EmailSender, EmbeddingGenerator, PhotoStorage } from './application/ports.ts'
 import { Search } from './application/search.ts'
 import type { Config } from './config.ts'
 
@@ -21,12 +25,15 @@ export interface Overrides {
   email?: EmailSender | undefined
   embeddings?: EmbeddingGenerator
   clock?: Clock
+  /** Null: a server without photo storage. */
+  photoStorage?: PhotoStorage | null
 }
 
 export interface Application {
   server: FastifyInstance
   indexer: Indexer
   flags: Flags
+  cleaner: PhotoCleaner
   close(): Promise<void>
 }
 
@@ -44,7 +51,12 @@ export async function compose(
   const defaultLanguage = config.SEARCH_LANGUAGE === 'spanish' ? 'es' : 'en'
   const repository = new PrismaMemories(db, defaultLanguage, embeddings.model)
   const indexer = new Indexer(repository, embeddings, logger, clock)
-  const flags = new Flags(new PrismaFlags(db), logger, clock, config.flags)
+  const photoStorage = overrides.photoStorage === undefined ? choosePhotoStorage(config) : overrides.photoStorage
+  // Without somewhere to keep them, nobody can add photos.
+  const fixed = photoStorage ? config.flags : { ...config.flags, photos: false }
+  const flags = new Flags(new PrismaFlags(db), logger, clock, fixed)
+  const photoRepository = new PrismaPhotos(db)
+  const cleaner = new PhotoCleaner(photoRepository, photoStorage, logger, clock)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, flags, logger, clock)
 
   const server = await createServer(
@@ -52,6 +64,7 @@ export async function compose(
       auth,
       identity: auth,
       flags,
+      photos: new Photos(photoRepository, photoRepository, photoStorage, flags, cleaner.notify, clock),
       memories: new Memories(repository, indexer.notify, clock),
       search: new Search(repository, embeddings, logger),
       checkHealth: async () => {
@@ -69,9 +82,11 @@ export async function compose(
     server,
     indexer,
     flags,
+    cleaner,
     async close() {
       await server.close()
       await indexer.stop()
+      await cleaner.stop()
       await db.$disconnect()
     },
   }
@@ -81,6 +96,13 @@ function chooseEmbeddings(c: Config): EmbeddingGenerator {
   return c.EMBEDDINGS === 'voyage' && c.VOYAGE_API_KEY
     ? new VoyageEmbeddings(c.VOYAGE_API_KEY, c.VOYAGE_MODEL, c.VOYAGE_MIN_SIMILARITY)
     : new LocalEmbeddings()
+}
+
+function choosePhotoStorage(c: Config): PhotoStorage | null {
+  const { PHOTOS_ENDPOINT: endpoint, PHOTOS_BUCKET: bucket, PHOTOS_ACCESS_KEY_ID: accessKeyId } = c
+  const { PHOTOS_SECRET_ACCESS_KEY: secretAccessKey, PHOTOS_REGION: region } = c
+  if (!endpoint || !bucket || !accessKeyId || !secretAccessKey) return null
+  return new S3PhotoStorage({ endpoint, bucket, accessKeyId, secretAccessKey, region })
 }
 
 function chooseEmail(c: Config): EmailSender {

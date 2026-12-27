@@ -1,5 +1,6 @@
 import { AppError } from './errors.ts'
 import type { Language } from './language.ts'
+import type { Photo } from './photo.ts'
 
 export interface Task {
   dueAt: Date | null
@@ -17,6 +18,8 @@ export interface Memory {
   task: Task | null
   /** Null for memories saved before the app said it: the server's default language is used. */
   language: Language | null
+  /** The oldest first. */
+  photos: Photo[]
   indexed: boolean
   createdAt: Date
   updatedAt: Date
@@ -44,6 +47,7 @@ export function createMemory(id: string, userId: string, input: MemoryInput, now
     item: input.item ?? null,
     task: input.task ? { dueAt: input.task.dueAt, completedAt: null } : null,
     language: input.language ?? null,
+    photos: [],
     indexed: false,
     createdAt: now,
     updatedAt: now,

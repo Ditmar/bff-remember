@@ -17,3 +17,4 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 // Reachable from the local network, so the app can be tried on a phone.
 await app.server.listen({ port: config.PORT, host: '0.0.0.0' })
 app.indexer.start()
+app.cleaner.start()

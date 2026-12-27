@@ -20,6 +20,11 @@ const schema = z
     EMAIL: z.enum(['console', 'smtp', 'none']).default('console'),
     SMTP_URL: optional,
     EMAIL_FROM: optional,
+    PHOTOS_ENDPOINT: z.url().optional().or(z.literal('').transform(() => undefined)),
+    PHOTOS_BUCKET: optional,
+    PHOTOS_ACCESS_KEY_ID: optional,
+    PHOTOS_SECRET_ACCESS_KEY: optional,
+    PHOTOS_REGION: z.string().default('auto'),
     WEB_ORIGINS: z
       .string()
       .default('')
@@ -33,6 +38,13 @@ const schema = z
     reject(c.EMBEDDINGS === 'voyage' && !c.VOYAGE_API_KEY, 'VOYAGE_API_KEY', 'The Voyage key is missing')
     reject(c.EMAIL === 'smtp' && !c.SMTP_URL, 'SMTP_URL', 'The SMTP server is missing')
     reject(c.EMAIL === 'smtp' && !c.EMAIL_FROM, 'EMAIL_FROM', 'The sender is missing')
+    const photos = [c.PHOTOS_ENDPOINT, c.PHOTOS_BUCKET, c.PHOTOS_ACCESS_KEY_ID, c.PHOTOS_SECRET_ACCESS_KEY]
+    reject(photos.some(Boolean) && !photos.every(Boolean), 'PHOTOS_BUCKET', 'Set all four PHOTOS_ variables, or none')
+    reject(
+      c.PHOTOS_ENDPOINT !== undefined && new URL(c.PHOTOS_ENDPOINT).pathname !== '/',
+      'PHOTOS_ENDPOINT',
+      'Leave the bucket out of it: https://<account id>.r2.cloudflarestorage.com, and the bucket in PHOTOS_BUCKET',
+    )
     // Login codes must not end up in production logs.
     reject(c.APP_ENV === 'production' && c.EMAIL === 'console', 'EMAIL', 'Use smtp in production, or none if the server cannot send email')
     reject(c.APP_ENV === 'production' && c.EMBEDDINGS === 'local', 'EMBEDDINGS', 'Use voyage in production')
@@ -43,7 +55,11 @@ export type Config = z.output<typeof schema> & { flags: Partial<FlagValues> }
 export function readConfig(env: Record<string, string | undefined>): Config {
   const parsed = schema.safeParse(env)
   if (!parsed.success) throw new Error(`Invalid configuration:\n${z.prettifyError(parsed.error)}`)
-  return { ...parsed.data, flags: readFlags(env) }
+  const flags = readFlags(env)
+  if (flags.photos && !parsed.data.PHOTOS_BUCKET) {
+    throw new Error('Invalid configuration:\nFLAG_PHOTOS is on, but there is no photo storage: set the PHOTOS_ variables')
+  }
+  return { ...parsed.data, flags }
 }
 
 /** The flags fixed with variables such as FLAG_EMAIL_VERIFICATION=off. They win over the database. */
