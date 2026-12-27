@@ -8,6 +8,11 @@ const STATUS: Record<ErrorCode, number> = {
   unauthenticated: 401,
   invalid_code: 401,
   code_required: 403,
+  feature_off: 403,
+  invalid_photo: 415,
+  too_large: 413,
+  too_many_photos: 409,
+  storage_failed: 502,
   not_found: 404,
   conflict: 409,
   not_a_task: 409,
@@ -30,6 +35,8 @@ export function handleErrors(app: FastifyInstance): void {
       return res.status(400).send(body('invalid_input', 'Check the information.', fields))
     }
     const status = err.statusCode ?? 500
+    if (status === 413) return res.status(413).send(body('too_large', 'It is too big.'))
+    if (status === 415) return res.status(415).send(body('invalid_photo', 'Use a photo in JPEG, PNG or WebP.'))
     if (status === 429) return res.status(429).send(body('too_many_requests', 'Too many requests. Wait a moment.'))
     if (status < 500) return res.status(status).send(body('invalid_input', "The request isn't valid."))
     req.log.error({ err }, 'Unexpected error')

@@ -23,11 +23,11 @@ const me = async (session: { body: { accessToken: string } }) =>
 describe('the flags', () => {
   test('are public, start with their default and can be changed', async () => {
     const read = () => api.call('GET', '/flags')
-    expect(await read()).toEqual({ status: 200, body: { flags: { emailVerification: true } } })
+    expect(await read()).toEqual({ status: 200, body: { flags: { emailVerification: true, photos: true } } })
     await api.flags.set('emailVerification', false)
-    expect((await read()).body.flags).toEqual({ emailVerification: false })
+    expect((await read()).body.flags).toEqual({ emailVerification: false, photos: true })
     await api.flags.set('emailVerification', null)
-    expect((await read()).body.flags).toEqual({ emailVerification: true })
+    expect((await read()).body.flags).toEqual({ emailVerification: true, photos: true })
   })
 
   test('a change made by another server is noticed soon', async () => {
@@ -76,7 +76,7 @@ describe('a flag set by the environment', () => {
   test('wins over the database', async () => {
     const off = await startApi({}, { FLAG_EMAIL_VERIFICATION: 'off' })
     await off.flags.set('emailVerification', true)
-    expect((await off.call('GET', '/flags')).body.flags).toEqual({ emailVerification: false })
+    expect((await off.call('GET', '/flags')).body.flags).toMatchObject({ emailVerification: false })
     expect((await off.call('POST', '/auth/sessions/without-code', { email: newEmail() })).status).toBe(200)
     await off.close()
 

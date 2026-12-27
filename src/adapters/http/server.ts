@@ -8,6 +8,7 @@ import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fast
 import type { Auth } from '../../application/auth.ts'
 import type { Flags } from '../../application/flags.ts'
 import type { Memories } from '../../application/memories.ts'
+import type { Photos } from '../../application/photos.ts'
 import type { IdentityProvider } from '../../application/ports.ts'
 import type { Search } from '../../application/search.ts'
 import { authRoutes } from './auth-routes.ts'
@@ -20,6 +21,7 @@ export interface Services {
   identity: IdentityProvider
   flags: Flags
   memories: Memories
+  photos: Photos
   search: Search
   /** Throws if the database does not respond. */
   checkHealth: () => Promise<void>

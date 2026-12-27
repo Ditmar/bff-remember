@@ -1,4 +1,5 @@
 import type { Memory } from '../domain/memory.ts'
+import type { Photo } from '../domain/photo.ts'
 
 /*
  * Ports: what the application needs from the outside. Switching database,
@@ -121,6 +122,32 @@ export interface IdentityRepository {
   rotateSession(refreshHash: string, session: NewSession, now: Date, graceSince: Date): Promise<User | null>
   findSession(accessHash: string, now: Date): Promise<Identity | null>
   deleteSession(id: string): Promise<void>
+}
+
+export interface PhotoRepository {
+  find(id: string): Promise<{ photo: Photo; userId: string } | null>
+  /** How many photos the memory has, or null if it is not that person's. */
+  count(userId: string, memoryId: string): Promise<number | null>
+  /** Safe with simultaneous requests: never goes over `max`. */
+  add(userId: string, photo: Photo, max: number): Promise<'added' | 'taken' | 'full' | 'missing'>
+  delete(userId: string, memoryId: string, id: string): Promise<boolean>
+}
+
+export interface PhotoDeletionQueue {
+  queue(key: string): Promise<void>
+  /** Nobody else takes them until `claimedUntil`. `attempts` counts this one. */
+  claim(limit: number, now: Date, claimedUntil: Date): Promise<{ key: string; attempts: number }[]>
+  done(key: string): Promise<void>
+  retryLater(key: string, nextAttempt: Date): Promise<void>
+}
+
+/** Where the files of the photos are. Nobody can read them without a URL from `url`. */
+export interface PhotoStorage {
+  put(key: string, bytes: Uint8Array, contentType: string): Promise<void>
+  /** Deleting one that is not there is not an error. */
+  delete(key: string): Promise<void>
+  /** A URL to see it without signing in, valid for at least an hour from `now`. */
+  url(key: string, now: Date): Promise<string>
 }
 
 export interface FlagRepository {

@@ -3,9 +3,11 @@ import { AppError } from '../../domain/errors.ts'
 import { FALLBACK_CONFIGURATION, type Language, textSearchConfigurations } from '../../domain/language.ts'
 import { indexableContent, type Memory } from '../../domain/memory.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
+import { photoOf } from './prisma-photos.ts'
 import type { PrismaClient } from './prisma.ts'
 
-type Row = Prisma.MemoryGetPayload<object>
+const withPhotos = { photos: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } satisfies Prisma.MemoryInclude
+type Row = Prisma.MemoryGetPayload<{ include: typeof withPhotos }>
 
 /** The text search configuration of the language of `memory`, a code that may be null. */
 function configurationOf(memory: Prisma.Sql, defaultLanguage: Language): Prisma.Sql {
@@ -36,7 +38,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   }
 
   async get(userId: string, id: string): Promise<Memory | null> {
-    const row = await this.db.memory.findFirst({ where: { id, userId } })
+    const row = await this.db.memory.findFirst({ where: { id, userId }, include: withPhotos })
     return row && this.toDomain(row)
   }
 
@@ -49,6 +51,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const [total, rows] = await Promise.all([
       this.db.memory.count({ where: base }),
       this.db.memory.findMany({
+        include: withPhotos,
         where: after ? { AND: [base, after] } : base,
         orderBy: pending
           ? [{ dueAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
@@ -167,7 +170,10 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   /** Loads the memories and keeps the order of `ranked`. */
   private async load(userId: string, ranked: { id: string }[]): Promise<Memory[]> {
     if (ranked.length === 0) return []
-    const rows = await this.db.memory.findMany({ where: { userId, id: { in: ranked.map((r) => r.id) } } })
+    const rows = await this.db.memory.findMany({
+      where: { userId, id: { in: ranked.map((r) => r.id) } },
+      include: withPhotos,
+    })
     const byId = new Map(rows.map((r) => [r.id, this.toDomain(r)]))
     return ranked.flatMap(({ id }) => byId.get(id) ?? [])
   }
@@ -182,6 +188,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       item: r.item,
       task: r.isTask ? { dueAt: r.dueAt, completedAt: r.completedAt } : null,
       language: r.language,
+      photos: r.photos.map(photoOf),
       indexed: r.embeddingModel === this.model,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
