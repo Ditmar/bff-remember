@@ -1,0 +1,34 @@
+{"id": "held-out-es-01", "language": "es", "challenge": "commas", "text": "Mañana hay que comprar pan de molde, mortadela y mayonesa", "items": ["pan de molde", "mortadela", "mayonesa"]}
+{"id": "held-out-es-02", "language": "es", "challenge": "unpunctuated", "text": "comprar lechuga crespa tomates cherry y queso parmesano", "items": ["lechuga crespa", "tomates cherry", "queso parmesano"]}
+{"id": "held-out-es-03", "language": "es", "challenge": "unpunctuated", "text": "necesito cinta métrica un taladro y brocas para madera", "items": ["cinta métrica", "un taladro", "brocas para madera"]}
+{"id": "held-out-es-04", "language": "es", "challenge": "lines", "text": "Cosas para el viaje\npasaporte\nadaptador de corriente\nprotector solar", "items": ["pasaporte", "adaptador de corriente", "protector solar"]}
+{"id": "held-out-es-05", "language": "es", "challenge": "lines", "text": "• 2 metros de tela\n• hilo negro\n• una cremallera", "items": ["2 metros de tela", "hilo negro", "una cremallera"]}
+{"id": "held-out-es-06", "language": "es", "challenge": "quantities", "text": "traer 2 cajas de leche 1 frasco de miel y 300 gramos de queso rallado", "items": ["2 cajas de leche", "1 frasco de miel", "300 gramos de queso rallado"]}
+{"id": "held-out-es-07", "language": "es", "challenge": "date", "text": "Comprar agua con gas, papas fritas y galletas de chocolate para la reunión del jueves", "items": ["agua con gas", "papas fritas", "galletas de chocolate"]}
+{"id": "held-out-es-08", "language": "es", "challenge": "tasks", "text": "El lunes tengo que renovar la licencia, recoger los análisis e ir al gimnasio", "items": ["renovar la licencia", "recoger los análisis", "ir al gimnasio"]}
+{"id": "held-out-es-09", "language": "es", "challenge": "tasks", "text": "pasado mañana llevar al perro al veterinario comprar su alimento y lavar las cortinas", "items": ["llevar al perro al veterinario", "comprar su alimento", "lavar las cortinas"]}
+{"id": "held-out-es-10", "language": "es", "challenge": "and-inside", "text": "Pedir hamburguesas con lechuga y tomate, papas y una gaseosa grande", "items": ["hamburguesas con lechuga y tomate", "papas", "una gaseosa grande"]}
+{"id": "held-out-es-11", "language": "es", "challenge": "commas", "text": "No olvidarme de las llaves, el paraguas y la billetera", "items": ["llaves", "paraguas", "billetera"]}
+{"id": "held-out-es-12", "language": "es", "challenge": "quantities", "text": "Faltan servilletas, platos de plástico y una docena de vasos", "items": ["servilletas", "platos de plástico", "una docena de vasos"]}
+{"id": "held-out-es-13", "language": "es", "challenge": "date", "text": "Imprimir las entradas, cargar el celular y avisar a Marta mañana a las 8", "items": ["Imprimir las entradas", "cargar el celular", "avisar a Marta"]}
+{"id": "held-out-es-14", "language": "es", "challenge": "date", "text": "Ferretería mañana: clavos, pegamento y una llave inglesa", "items": ["clavos", "pegamento", "una llave inglesa"]}
+{"id": "held-out-en-01", "language": "en", "challenge": "commas", "text": "Tomorrow we have to buy sliced bread, ham and mayonnaise", "items": ["sliced bread", "ham", "mayonnaise"]}
+{"id": "held-out-en-02", "language": "en", "challenge": "unpunctuated", "text": "buy cherry tomatoes sweet corn and parmesan cheese", "items": ["cherry tomatoes", "sweet corn", "parmesan cheese"]}
+{"id": "held-out-en-03", "language": "en", "challenge": "unpunctuated", "text": "need a tape measure wood glue and sandpaper", "items": ["a tape measure", "wood glue", "sandpaper"]}
+{"id": "held-out-en-04", "language": "en", "challenge": "lines", "text": "Things for the trip\npassport\npower adapter\nsunscreen", "items": ["passport", "power adapter", "sunscreen"]}
+{"id": "held-out-en-05", "language": "en", "challenge": "lines", "text": "• 2 yards of fabric\n• black thread\n• a zipper", "items": ["2 yards of fabric", "black thread", "a zipper"]}
+{"id": "held-out-en-06", "language": "en", "challenge": "quantities", "text": "get 2 cartons of milk 1 jar of honey and 10 ounces of shredded cheese", "items": ["2 cartons of milk", "1 jar of honey", "10 ounces of shredded cheese"]}
+{"id": "held-out-en-07", "language": "en", "challenge": "date", "text": "Buy sparkling water, potato chips and chocolate cookies for Thursday's meeting", "items": ["sparkling water", "potato chips", "chocolate cookies"]}
+{"id": "held-out-en-08", "language": "en", "challenge": "tasks", "text": "On Monday I have to renew my license, pick up the test results and go to the gym", "items": ["renew my license", "pick up the test results", "go to the gym"]}
+{"id": "held-out-en-09", "language": "en", "challenge": "tasks", "text": "take the dog to the vet buy some kibble and wash the curtains", "items": ["take the dog to the vet", "buy some kibble", "wash the curtains"]}
+{"id": "held-out-en-10", "language": "en", "challenge": "and-inside", "text": "Order burgers with lettuce and tomato, fries and a large soda", "items": ["burgers with lettuce and tomato", "fries", "a large soda"]}
+{"id": "held-out-en-11", "language": "en", "challenge": "commas", "text": "Don't forget the keys, the umbrella and my wallet", "items": ["keys", "umbrella", "wallet"]}
+{"id": "held-out-en-12", "language": "en", "challenge": "and-inside", "text": "Make peanut butter and jelly sandwiches, cut the fruit and fill the water bottles", "items": ["Make peanut butter and jelly sandwiches", "cut the fruit", "fill the water bottles"]}
+{"id": "held-out-en-13", "language": "en", "challenge": "and-inside", "text": "Buy macaroni and cheese, hot dogs and ice cream tomorrow night", "items": ["macaroni and cheese", "hot dogs", "ice cream"]}
+{"id": "held-out-en-14", "language": "en", "challenge": "date", "text": "Office supplies to buy by Friday: staples, sticky notes, a whiteboard marker", "items": ["staples", "sticky notes", "a whiteboard marker"]}
+{"id": "held-out-es-15", "language": "es", "challenge": "no-list", "text": "Quizás compre una bici o un casco, no sé", "items": null}
+{"id": "held-out-es-16", "language": "es", "challenge": "no-list", "text": "Anoche cenamos pasta, ensalada y vino", "items": null}
+{"id": "held-out-es-17", "language": "es", "challenge": "no-list", "text": "En la mochila hay un cuaderno, dos lápices y una regla", "items": null}
+{"id": "held-out-en-15", "language": "en", "challenge": "no-list", "text": "The drawer has scissors, tape and glue", "items": null}
+{"id": "held-out-en-16", "language": "en", "challenge": "no-list", "text": "Last week I painted the door, the fence and the shed", "items": null}
+{"id": "held-out-en-17", "language": "en", "challenge": "no-list", "text": "apples, the blue ones, whatever Sam said", "items": null}

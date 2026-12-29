@@ -5,15 +5,19 @@ import { AppError } from '../../domain/errors.ts'
 import type { Memory } from '../../domain/memory.ts'
 import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
 import { identityOf, requireIdentity } from './identity.ts'
-import { errorOutput, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, words } from './schemas.ts'
+import {
+  errorOutput, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
+  suggestionsOutput, words,
+} from './schemas.ts'
 import type { Services } from './server.ts'
 
 const base = { tags: ['memories'], security: [{ token: [] }] }
 const params = z.object({ id: z.uuid().toLowerCase() })
 const oneMemory = { 200: memoryOutput, '4xx': errorOutput }
+const itemParams = z.object({ id: z.uuid().toLowerCase(), itemId: z.uuid().toLowerCase() })
 const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
-export function memoryRoutes({ memories, search, identity, photos }: Services): FastifyPluginAsync {
+export function memoryRoutes({ memories, search, identity, photos, suggester }: Services): FastifyPluginAsync {
   const show = (memory: Memory) => present(memory, photos.urlOf)
   return async (root) => {
     requireIdentity(root, identity)
@@ -29,7 +33,7 @@ export function memoryRoutes({ memories, search, identity, photos }: Services): 
         schema: {
           ...base,
           summary:
-            'List memories: newest first, or to-dos by date when asking for pending ones or for dates. The filters can be combined',
+            'List memories: newest first, or by date when asking for pending ones or for dates. The filters can be combined',
           querystring: listQuery,
           response: {
             200: z.object({
@@ -54,13 +58,18 @@ export function memoryRoutes({ memories, search, identity, photos }: Services): 
           ...base,
           summary: 'Save a memory',
           body: newMemory,
-          response: { 201: memoryOutput, ...oneMemory },
+          response: { 200: savedMemoryOutput, 201: savedMemoryOutput, '4xx': errorOutput },
         },
       },
       async (req, res) => {
-        const { id, ...input } = req.body
+        const { id, region, ...input } = req.body
         const { memory, isNew } = await memories.create(identityOf(req).id, input, id)
-        return res.status(isNew ? 201 : 200).send(await show(memory))
+        const proposed = await suggester.propose(memory, input.text, region)
+        // With another shape the answer would be a 500, and the memory is already saved.
+        const checked = proposed && suggestionsOutput.safeParse(proposed)
+        if (checked?.error) req.log.error({ error: checked.error.name }, 'Could not send the suggestions for a note')
+        const saved = await show(memory)
+        return res.status(isNew ? 201 : 200).send(checked?.success ? { ...saved, suggestions: checked.data } : saved)
       },
     )
 
@@ -85,6 +94,19 @@ export function memoryRoutes({ memories, search, identity, photos }: Services): 
     for (const [action, completed] of [['complete', true], ['reopen', false]] as const) {
       app.post(`/memories/:id/${action}`, { schema: { ...base, params, response: oneMemory } }, async (req) =>
         show(await memories.setCompleted(identityOf(req).id, req.params.id, completed)),
+      )
+      app.post(
+        `/memories/:id/checklist/:itemId/${action}`,
+        {
+          schema: {
+            ...base,
+            summary: `${completed ? 'Check off' : 'Reopen'} one item of the list. It can be repeated, and the to-do itself does not change`,
+            params: itemParams,
+            response: oneMemory,
+          },
+        },
+        async (req) =>
+          show(await memories.setItemCompleted(identityOf(req).id, req.params.id, req.params.itemId, completed)),
       )
     }
 

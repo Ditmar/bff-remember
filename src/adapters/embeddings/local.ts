@@ -9,6 +9,8 @@ const DIMENSIONS = 1024
 export class LocalEmbeddings implements EmbeddingGenerator {
   readonly model = 'local-trigrams-1'
   readonly minSimilarity = 0.3
+  /** Sharing pieces of words says little about how much closer the best one is. */
+  readonly minShareOfBest = 0
 
   async generate(texts: string[]): Promise<number[][]> {
     return texts.map(vectorize)

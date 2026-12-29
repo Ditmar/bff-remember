@@ -4,6 +4,7 @@ import {
   createMemory,
   editMemory,
   indexableContent,
+  sameChecklist,
   setCompleted,
   type Memory,
   type MemoryChanges,
@@ -57,7 +58,7 @@ export class Memories {
     if (current.updatedAt.getTime() !== seenAt.getTime()) throw changedElsewhere()
     const edited = editMemory(current, changes, this.clock())
     const reindex = indexableContent(current) !== indexableContent(edited)
-    await this.save(edited, current, reindex)
+    await this.save(edited, current, { content: reindex, checklist: !sameChecklist(current.checklist, edited.checklist) })
     if (!reindex) return edited
     this.notifyIndexer()
     return { ...edited, indexed: false }
@@ -66,16 +67,29 @@ export class Memories {
   async setCompleted(userId: string, id: string, completed: boolean): Promise<Memory> {
     const current = await this.get(userId, id)
     const edited = setCompleted(current, completed, this.clock())
-    await this.save(edited, current, false)
+    await this.save(edited, current, { content: false, checklist: false })
     return edited
+  }
+
+  /**
+   * Marks one item of a list. Repeating it changes nothing, and several at once
+   * don't get in the way of each other.
+   */
+  async setItemCompleted(userId: string, id: string, itemId: string, completed: boolean): Promise<Memory> {
+    await this.repository.setItemCompleted(userId, id, itemId, completed, this.clock())
+    const memory = await this.get(userId, id)
+    if (!memory.checklist.some((item) => item.id === itemId)) {
+      throw new AppError('not_found', "We couldn't find that item of the list.")
+    }
+    return memory
   }
 
   async delete(userId: string, id: string): Promise<void> {
     if (!(await this.repository.delete(userId, id))) throw notFound()
   }
 
-  private async save(edited: Memory, read: Memory, reindex: boolean): Promise<void> {
-    if (await this.repository.save(edited, read.updatedAt, reindex)) return
+  private async save(edited: Memory, read: Memory, changed: { content: boolean; checklist: boolean }): Promise<void> {
+    if (await this.repository.save(edited, read.updatedAt, changed)) return
     await this.get(read.userId, read.id)
     throw changedElsewhere()
   }

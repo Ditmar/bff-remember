@@ -15,7 +15,7 @@ const schema = z
     EMBEDDINGS: z.enum(['local', 'voyage']).default('local'),
     VOYAGE_API_KEY: optional,
     VOYAGE_MODEL: z.string().default('voyage-4'),
-    VOYAGE_MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.35),
+    VOYAGE_MIN_SIMILARITY: z.coerce.number().min(0).max(1).default(0.38),
     SEARCH_LANGUAGE: z.enum(['english', 'spanish']).default('english'),
     EMAIL: z.enum(['console', 'smtp', 'none']).default('console'),
     SMTP_URL: optional,

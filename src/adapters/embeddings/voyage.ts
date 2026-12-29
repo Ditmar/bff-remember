@@ -5,6 +5,9 @@ interface VoyageResponse {
 }
 
 export class VoyageEmbeddings implements EmbeddingGenerator {
+  /** Chosen with VOYAGE_MIN_SIMILARITY: see evaluation/search. */
+  readonly minShareOfBest = 0.8
+
   constructor(
     private readonly apiKey: string,
     readonly model: string,

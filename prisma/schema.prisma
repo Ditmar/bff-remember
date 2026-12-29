@@ -62,19 +62,24 @@ model Session {
 }
 
 model Memory {
-  id          String    @id @db.Uuid
-  userId      String    @map("user_id") @db.Uuid
-  text        String
-  person      String?
-  place       String?
-  item        String?
-  isTask      Boolean   @default(false) @map("is_task")
-  dueAt       DateTime? @map("due_at") @db.Timestamptz(3)
-  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  id               String    @id @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  text             String
+  person           String?
+  place            String?
+  item             String?
+  isTask           Boolean   @default(false) @map("is_task")
+  /// Without a time, it is the last millisecond of the day on the phone.
+  dueAt            DateTime? @map("due_at") @db.Timestamptz(3)
+  dueHasTime       Boolean   @default(true) @map("due_has_time")
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// The date its words mention, only to find it: it is not a to-do. Without a time, as in dueAt.
+  mentionedAt      DateTime? @map("mentioned_at") @db.Timestamptz(3)
+  mentionedHasTime Boolean   @default(true) @map("mentioned_has_time")
   /// ISO 639 code, such as "es". Null for memories saved before the app sent it.
-  language    String?
-  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime  @map("updated_at") @db.Timestamptz(3)
+  language         String?
+  createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime  @map("updated_at") @db.Timestamptz(3)
 
   // Indexing. The vector is read and written with SQL: Prisma 7 has no such type.
   embedding      Unsupported("vector(1024)")?
@@ -85,10 +90,24 @@ model Memory {
   nextIndexAt    DateTime                     @map("next_index_at") @db.Timestamptz(3)
   user           User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   photos         Photo[]
+  checklist      ChecklistItem[]
 
   @@index([userId, createdAt, id])
   @@index([embeddingModel, nextIndexAt])
   @@map("memories")
+}
+
+model ChecklistItem {
+  memoryId    String    @map("memory_id") @db.Uuid
+  /// Made by the app. It is only unique within its memory.
+  id          String    @db.Uuid
+  text        String
+  position    Int
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  memory      Memory    @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@id([memoryId, id])
+  @@map("checklist_items")
 }
 
 model Photo {

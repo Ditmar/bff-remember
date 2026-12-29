@@ -23,11 +23,11 @@ const me = async (session: { body: { accessToken: string } }) =>
 describe('the flags', () => {
   test('are public, start with their default and can be changed', async () => {
     const read = () => api.call('GET', '/flags')
-    expect(await read()).toEqual({ status: 200, body: { flags: { emailVerification: true, photos: true } } })
+    expect(await read()).toEqual({ status: 200, body: { flags: { emailVerification: true, photos: true, mentionedDates: true, suggestions: false } } })
     await api.flags.set('emailVerification', false)
-    expect((await read()).body.flags).toEqual({ emailVerification: false, photos: true })
+    expect((await read()).body.flags).toEqual({ emailVerification: false, photos: true, mentionedDates: true, suggestions: false })
     await api.flags.set('emailVerification', null)
-    expect((await read()).body.flags).toEqual({ emailVerification: true, photos: true })
+    expect((await read()).body.flags).toEqual({ emailVerification: true, photos: true, mentionedDates: true, suggestions: false })
   })
 
   test('a change made by another server is noticed soon', async () => {

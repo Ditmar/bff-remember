@@ -1,0 +1,21 @@
+{
+  "id": "e4f5a6b7-c8d9-4e0f-9a1b-2c3d4e5f6a04",
+  "text": "Numero di Charly 75732654",
+  "person": null,
+  "place": null,
+  "item": null,
+  "task": null,
+  "language": "it",
+  "photos": [],
+  "indexed": false,
+  "createdAt": "2026-12-28T14:00:00.000Z",
+  "updatedAt": "2026-12-28T14:00:00.000Z",
+  "checklist": [],
+  "mentionedDate": null,
+  "suggestions": {
+    "intent": null,
+    "score": null,
+    "entities": [],
+    "actions": []
+  }
+}

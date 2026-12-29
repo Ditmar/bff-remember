@@ -4,6 +4,8 @@ import { NoEmail } from './adapters/email/none.ts'
 import { SmtpEmail } from './adapters/email/smtp.ts'
 import { LocalEmbeddings } from './adapters/embeddings/local.ts'
 import { VoyageEmbeddings } from './adapters/embeddings/voyage.ts'
+import { RuleClassifier } from './adapters/intents/rules.ts'
+import { LibPhoneNumbers } from './adapters/phones/libphonenumber.ts'
 import { S3PhotoStorage } from './adapters/storage/s3.ts'
 import { createServer } from './adapters/http/server.ts'
 import { PrismaFlags } from './adapters/persistence/prisma-flags.ts'
@@ -14,16 +16,22 @@ import { connect } from './adapters/persistence/prisma.ts'
 import { Auth } from './application/auth.ts'
 import { Flags } from './application/flags.ts'
 import { Indexer } from './application/indexer.ts'
+import { Intents } from './application/intents.ts'
 import { Memories } from './application/memories.ts'
 import { PhotoCleaner } from './application/photo-cleaner.ts'
 import { Photos } from './application/photos.ts'
-import type { Clock, EmailSender, EmbeddingGenerator, PhotoStorage } from './application/ports.ts'
+import type {
+  Clock, EmailSender, EmbeddingGenerator, IntentClassifier, PhoneNumbers, PhotoStorage,
+} from './application/ports.ts'
 import { Search } from './application/search.ts'
+import { Suggester } from './application/suggestions.ts'
 import type { Config } from './config.ts'
 
 export interface Overrides {
   email?: EmailSender | undefined
   embeddings?: EmbeddingGenerator
+  classifier?: IntentClassifier
+  phones?: PhoneNumbers
   clock?: Clock
   /** Null: a server without photo storage. */
   photoStorage?: PhotoStorage | null
@@ -55,6 +63,7 @@ export async function compose(
   // Without somewhere to keep them, nobody can add photos.
   const fixed = photoStorage ? config.flags : { ...config.flags, photos: false }
   const flags = new Flags(new PrismaFlags(db), logger, clock, fixed)
+  const intents = new Intents(overrides.classifier ?? new RuleClassifier(), logger)
   const photoRepository = new PrismaPhotos(db)
   const cleaner = new PhotoCleaner(photoRepository, photoStorage, logger, clock)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, flags, logger, clock)
@@ -66,6 +75,7 @@ export async function compose(
       flags,
       photos: new Photos(photoRepository, photoRepository, photoStorage, flags, logger, cleaner.notify, clock),
       memories: new Memories(repository, indexer.notify, clock),
+      suggester: new Suggester(flags, intents, overrides.phones ?? new LibPhoneNumbers(), logger),
       search: new Search(repository, embeddings, logger),
       checkHealth: async () => {
         await db.$queryRaw`SELECT 1`

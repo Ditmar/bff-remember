@@ -26,6 +26,20 @@ test('only the allowed web origins get CORS access', async () => {
   expect(await origin('https://evil.example')).toBeUndefined()
 })
 
+test('the web can use every method of the API, such as PUT for the photos', async () => {
+  const res = await api.server.inject({
+    method: 'OPTIONS',
+    url: '/v1/memories/a/photos/b',
+    headers: {
+      origin: 'http://localhost:8081',
+      'access-control-request-method': 'PUT',
+      'access-control-request-headers': 'authorization,content-type',
+    },
+  })
+  expect(String(res.headers['access-control-allow-methods']).split(', ')).toEqual(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
+  expect(res.headers['access-control-allow-headers']).toBe('authorization,content-type')
+})
+
 test('errors always have the same shape', async () => {
   const missing = await api.call('GET', '/nope')
   expect(missing).toEqual({ status: 404, body: { error: { code: 'not_found', message: "This route doesn't exist." } } })

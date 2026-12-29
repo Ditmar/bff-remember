@@ -1,0 +1,46 @@
+{"id": "second-es-01", "language": "es", "challenge": "unpunctuated", "text": "comprar leche huevos pan", "items": ["leche", "huevos", "pan"]}
+{"id": "second-es-02", "language": "es", "challenge": "unpunctuated", "text": "comprar detergente suavizante lavandina y esponjas", "items": ["detergente", "suavizante", "lavandina", "esponjas"]}
+{"id": "second-es-03", "language": "es", "challenge": "unpunctuated", "text": "comprar pan leche y huevos y llamar a mi mamá", "items": ["pan", "leche", "huevos", "llamar a mi mamá"]}
+{"id": "second-es-04", "language": "es", "challenge": "unpunctuated", "text": "mañana comprar pollo arroz cebolla pagar la luz y llamar al dentista", "items": ["pollo", "arroz", "cebolla", "pagar la luz", "llamar al dentista"]}
+{"id": "second-es-05", "language": "es", "challenge": "unpunctuated", "text": "hay que traer tres cuadernos una caja de lápices goma de borrar y cartulina blanca", "items": ["tres cuadernos", "una caja de lápices", "goma de borrar", "cartulina blanca"]}
+{"id": "second-es-06", "language": "es", "challenge": "unpunctuated", "text": "comprar queso crema jamón serrano aceitunas negras y vino tinto", "items": ["queso crema", "jamón serrano", "aceitunas negras", "vino tinto"]}
+{"id": "second-es-07", "language": "es", "challenge": "unpunctuated", "text": "pagar luz agua y gas", "items": ["luz", "agua", "gas"]}
+{"id": "second-es-08", "language": "es", "challenge": "quantities", "text": "comprar un kilo y medio de carne, papas y cebollas", "items": ["un kilo y medio de carne", "papas", "cebollas"]}
+{"id": "second-es-09", "language": "es", "challenge": "quantities", "text": "comprar treinta y dos vasos, servilletas y hielo", "items": ["treinta y dos vasos", "servilletas", "hielo"]}
+{"id": "second-es-10", "language": "es", "challenge": "quantities", "text": "comprar 6 huevos 2 leches y 1 pan", "items": ["6 huevos", "2 leches", "1 pan"]}
+{"id": "second-es-11", "language": "es", "challenge": "quantities", "text": "comprar tornillos de 5 cm clavos y pegamento", "items": ["tornillos de 5 cm", "clavos", "pegamento"]}
+{"id": "second-es-12", "language": "es", "challenge": "quantities", "text": "Comprar 1,5 litros de aceite, 250 g de café y 12 huevos", "items": ["1,5 litros de aceite", "250 g de café", "12 huevos"]}
+{"id": "second-es-13", "language": "es", "challenge": "and-inside", "text": "Comprar pan, jamón y queso", "items": ["pan", "jamón", "queso"]}
+{"id": "second-es-14", "language": "es", "challenge": "and-inside", "text": "Preparar ensalada de tomate y cebolla, arroz blanco y pollo al horno", "items": ["ensalada de tomate y cebolla", "arroz blanco", "pollo al horno"]}
+{"id": "second-es-15", "language": "es", "challenge": "and-inside", "text": "Comprar hielo, vasos y papas con sal y limón", "items": ["hielo", "vasos", "papas con sal y limón"]}
+{"id": "second-es-16", "language": "es", "challenge": "lines", "text": "Comprar leche\nhuevos\npan", "items": ["leche", "huevos", "pan"]}
+{"id": "second-es-17", "language": "es", "challenge": "lines", "text": "Para mañana:\n• 2 kg de harina\n• levadura\n• llamar a la abuela", "items": ["2 kg de harina", "levadura", "llamar a la abuela"]}
+{"id": "second-es-18", "language": "es", "challenge": "commas", "text": "No te olvides de comprar toallas húmedas, pañales y crema para bebé", "items": ["toallas húmedas", "pañales", "crema para bebé"]}
+{"id": "second-es-19", "language": "es", "challenge": "tasks", "text": "Mañana tengo que ir al banco, pasar por la tintorería y comprar pilas", "items": ["ir al banco", "pasar por la tintorería", "comprar pilas"]}
+{"id": "second-es-20", "language": "es", "challenge": "no-list", "text": "Comprar flores y un regalo para Ana y Luis", "items": null}
+{"id": "second-es-21", "language": "es", "challenge": "no-list", "text": "El niño quiere una bici, un perro y un hermano", "items": null}
+{"id": "second-es-22", "language": "es", "challenge": "no-list", "text": "Ayer fui al súper, llamé al banco y pagué la luz", "items": null}
+{"id": "second-es-23", "language": "es", "challenge": "no-list", "text": "Me gusta comprar libros, discos y películas", "items": null}
+{"id": "second-en-01", "language": "en", "challenge": "unpunctuated", "text": "buy milk eggs bread", "items": ["milk", "eggs", "bread"]}
+{"id": "second-en-02", "language": "en", "challenge": "unpunctuated", "text": "get chicken rice black beans and tortillas", "items": ["chicken", "rice", "black beans", "tortillas"]}
+{"id": "second-en-03", "language": "en", "challenge": "unpunctuated", "text": "buy milk bread and eggs and call my mom", "items": ["milk", "bread", "eggs", "call my mom"]}
+{"id": "second-en-04", "language": "en", "challenge": "unpunctuated", "text": "buy shampoo conditioner body wash and razors", "items": ["shampoo", "conditioner", "body wash", "razors"]}
+{"id": "second-en-05", "language": "en", "challenge": "unpunctuated", "text": "pay rent water and electricity", "items": ["rent", "water", "electricity"]}
+{"id": "second-en-06", "language": "en", "challenge": "unpunctuated", "text": "pick up dry cleaning buy stamps and call the plumber", "items": ["pick up dry cleaning", "buy stamps", "call the plumber"]}
+{"id": "second-en-07", "language": "en", "challenge": "quantities", "text": "Buy a pound and a half of beef, onions and garlic", "items": ["a pound and a half of beef", "onions", "garlic"]}
+{"id": "second-en-08", "language": "en", "challenge": "quantities", "text": "buy 6 eggs 2 avocados and 1 loaf of bread", "items": ["6 eggs", "2 avocados", "1 loaf of bread"]}
+{"id": "second-en-09", "language": "en", "challenge": "quantities", "text": "need 3 lbs ground beef 12 buns and a jar of pickles", "items": ["3 lbs ground beef", "12 buns", "a jar of pickles"]}
+{"id": "second-en-10", "language": "en", "challenge": "quantities", "text": "Buy 1.5 liters of juice, a dozen bagels and 2 sticks of butter", "items": ["1.5 liters of juice", "a dozen bagels", "2 sticks of butter"]}
+{"id": "second-en-11", "language": "en", "challenge": "and-inside", "text": "Buy bread, ham and cheese", "items": ["bread", "ham", "cheese"]}
+{"id": "second-en-12", "language": "en", "challenge": "and-inside", "text": "Get a bacon and egg sandwich, coffee and a banana", "items": ["a bacon and egg sandwich", "coffee", "a banana"]}
+{"id": "second-en-13", "language": "en", "challenge": "and-inside", "text": "Buy soda, ice and chips with salt and vinegar", "items": ["soda", "ice", "chips with salt and vinegar"]}
+{"id": "second-en-14", "language": "en", "challenge": "lines", "text": "Buy milk\neggs\nbread", "items": ["milk", "eggs", "bread"]}
+{"id": "second-en-15", "language": "en", "challenge": "lines", "text": "To buy:\n* AA batteries\n* light bulbs\n* extension cord", "items": ["AA batteries", "light bulbs", "extension cord"]}
+{"id": "second-en-16", "language": "en", "challenge": "commas", "text": "Remember to buy diapers, baby wipes and formula", "items": ["diapers", "baby wipes", "formula"]}
+{"id": "second-en-17", "language": "en", "challenge": "commas", "text": "Pick up the cake, the balloons and the candles before the party", "items": ["cake", "balloons", "candles"]}
+{"id": "second-en-18", "language": "en", "challenge": "tasks", "text": "Tomorrow morning go to the bank, stop by the post office and buy batteries", "items": ["go to the bank", "stop by the post office", "buy batteries"]}
+{"id": "second-en-19", "language": "en", "challenge": "no-list", "text": "Buy flowers and a gift for Ana and Luis", "items": null}
+{"id": "second-en-20", "language": "en", "challenge": "no-list", "text": "My son wants a bike, a dog and a brother", "items": null}
+{"id": "second-en-21", "language": "en", "challenge": "no-list", "text": "Yesterday I went to the store, called the bank and paid the rent", "items": null}
+{"id": "second-en-22", "language": "en", "challenge": "no-list", "text": "I love buying books, records and movies", "items": null}
+{"id": "second-en-23", "language": "en", "challenge": "no-list", "text": "We ran out of time, money and patience", "items": null}
