@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Memory } from '../../domain/memory.ts'
+import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory } from '../../domain/memory.ts'
 import type { Photo } from '../../domain/photo.ts'
 
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
@@ -24,6 +24,10 @@ export const listQuery = z
     cursor: z.string().max(200).optional(),
     dueFrom: date.optional().describe('To-dos whose date is at this instant or later, done or not'),
     dueTo: date.optional().describe('…and before this one. For a day, its start and the start of the next one'),
+    dateFrom: date
+      .optional()
+      .describe('Any memory whose date is at this instant or later: the one of its to-do or, without it, its `mentionedDate`'),
+    dateTo: date.optional().describe('…and before this one'),
     person: detailFilter.describe('Memories with this person, without minding capitals'),
     place: detailFilter.describe('…with this place'),
     item: detailFilter.describe('…with this item'),
@@ -32,13 +36,54 @@ export const listQuery = z
     path: ['dueTo'],
     message: 'It has to be after dueFrom.',
   })
-const task = z.strictObject({ dueAt: date.nullable() }).nullable()
+  .refine((q) => !q.dateFrom || !q.dateTo || q.dateFrom < q.dateTo, {
+    path: ['dateTo'],
+    message: 'It has to be after dateFrom.',
+  })
+const task = z
+  .strictObject({
+    dueAt: date.nullable(),
+    hasTime: z
+      .boolean()
+      .optional()
+      .describe(
+        'false: only the day matters, and `dueAt` is its last millisecond on the phone. If it is missing, it has a time, unless an edit sends the same date again: then it stays as it was',
+      ),
+  })
+  .nullable()
+const checklist = z
+  .array(
+    z.strictObject({
+      id: z.uuid().toLowerCase().describe('UUID made by the app. Unique within the memory'),
+      text: words.min(1, 'Write something in this item.').max(MAX_CHECKLIST_ITEM_LENGTH),
+      completed: z.boolean(),
+    }),
+  )
+  .max(MAX_CHECKLIST_ITEMS, `A list can have up to ${MAX_CHECKLIST_ITEMS} items.`)
+  .refine((items) => new Set(items.map(({ id }) => id)).size === items.length, 'Two items have the same id.')
 const language = z
   .string()
   .trim()
   .toLowerCase()
   .regex(/^[a-z]{2,3}$/, 'Use a language code, like es or en.')
   .describe('Language of the text, such as es or en. Keyword search reads the memory in it')
+
+/** It only helps to find the memory, so one that isn't valid is ignored instead of refusing the memory. */
+const mentionedDate = z
+  .strictObject({ at: date, hasTime: z.boolean() })
+  .nullable()
+  .optional()
+  .catch(undefined)
+  .describe(
+    'The date that the words mention, such as "tomorrow", calculated on the phone. Without a time, `at` is the last millisecond of that day. It creates nothing to do and no reminder. If it is missing when the text changes, the memory is left without one',
+  )
+
+/** Whatever it is, it never stops a note from being saved. */
+const region = z
+  .string()
+  .optional()
+  .catch(undefined)
+  .describe('Region of the phone, such as BO, to read the phone numbers of the text. It is not stored. One that is not known is ignored')
 
 export const newMemory = z.strictObject({
   id: z.uuid().toLowerCase().optional().describe('UUID made by the app; makes retries safe'),
@@ -47,7 +92,10 @@ export const newMemory = z.strictObject({
   place: detail.optional(),
   item: detail.optional(),
   task: task.optional(),
+  checklist: checklist.optional().describe('Things to check off, in order'),
   language: language.optional(),
+  mentionedDate,
+  region,
 })
 
 export const memoryChanges = z
@@ -57,7 +105,9 @@ export const memoryChanges = z
     place: detail.optional(),
     item: detail.optional(),
     task: task.optional(),
+    checklist: checklist.optional().describe('The whole list, in order: an item that is missing is removed'),
     language: language.optional(),
+    mentionedDate,
     updatedAt: date.describe('As last received. If the memory has changed since then, the answer is 409'),
   })
   .refine((c) => Object.keys(c).length > 1, 'Send at least one change.')
@@ -73,12 +123,68 @@ export const memoryOutput = z.object({
   person: z.string().nullable(),
   place: z.string().nullable(),
   item: z.string().nullable(),
-  task: z.object({ dueAt: z.string().nullable(), completedAt: z.string().nullable() }).nullable(),
+  task: z
+    .object({
+      dueAt: z.string().nullable(),
+      hasTime: z.boolean().describe('false: any time of that day, or no date'),
+      completedAt: z.string().nullable(),
+    })
+    .nullable(),
   language: z.string().nullable().describe("null if it was saved without one: the server's default is used"),
   photos: z.array(photoOutput).describe('The oldest first'),
   indexed: z.boolean().describe('false while it cannot be found by meaning yet'),
   createdAt: z.string(),
   updatedAt: z.string(),
+  checklist: z
+    .array(z.object({ id: z.string(), text: z.string(), completedAt: z.string().nullable() }))
+    .describe('Things to check off, in order. Searching does not look at them'),
+  mentionedDate: z
+    .object({ at: z.string(), hasTime: z.boolean() })
+    .nullable()
+    .describe('The date that the words mention, only to find the memory. It is not a to-do'),
+})
+
+export const suggestionsOutput = z.object({
+  intent: z.enum(['CREATE_CONTACT', 'CREATE_CHECKLIST', 'GENERAL_MEMORY']).nullable().describe('null when it is not clear'),
+  score: z.number().min(0).max(1).nullable().describe('null: the rules do not measure how sure they are'),
+  entities: z
+    .array(
+      z.object({ type: z.enum(['person', 'phone', 'item']), text: z.string(), start: z.int().min(0), end: z.int().min(1) }),
+    )
+    .describe('Exact words of the text, with their positions'),
+  actions: z
+    .array(
+      z.discriminatedUnion('type', [
+        z.object({
+          id: z.uuid().describe('Always the same for the same memory'),
+          type: z.literal('CREATE_CONTACT'),
+          requiresConfirmation: z.literal(true),
+          data: z.object({
+            name: z.string(),
+            phone: z.string().describe('The digits as they were written'),
+            phoneE164: z.string().nullable().describe('null if the number is not valid for the region, or without one'),
+          }),
+        }),
+        z.object({
+          id: z.uuid().describe('Always the same for the same memory'),
+          type: z.literal('CREATE_CHECKLIST'),
+          requiresConfirmation: z.literal(true),
+          data: z.object({
+            items: z
+              .array(z.object({ id: z.uuid().describe('To send back in `checklist`'), text: z.string().min(1).max(MAX_CHECKLIST_ITEM_LENGTH) }))
+              .min(1)
+              .max(MAX_CHECKLIST_ITEMS),
+          }),
+        }),
+      ]),
+    )
+    .describe('What the app can offer. Other types may be added: ignore the ones you do not know'),
+})
+
+export const savedMemoryOutput = memoryOutput.extend({
+  suggestions: suggestionsOutput
+    .optional()
+    .describe('Only while the `suggestions` flag is on. Missing if they could not be made, or if the text sent is not the saved one'),
 })
 
 export const sessionOutput = z.object({
@@ -113,6 +219,7 @@ export async function present(m: Memory, urlOf: PhotoUrl): Promise<z.infer<typeo
     item: m.item,
     task: m.task && {
       dueAt: m.task.dueAt?.toISOString() ?? null,
+      hasTime: m.task.hasTime,
       completedAt: m.task.completedAt?.toISOString() ?? null,
     },
     language: m.language,
@@ -120,5 +227,7 @@ export async function present(m: Memory, urlOf: PhotoUrl): Promise<z.infer<typeo
     indexed: m.indexed,
     createdAt: m.createdAt.toISOString(),
     updatedAt: m.updatedAt.toISOString(),
+    checklist: m.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt: completedAt?.toISOString() ?? null })),
+    mentionedDate: m.mentionedDate && { at: m.mentionedDate.at.toISOString(), hasTime: m.mentionedDate.hasTime },
   }
 }

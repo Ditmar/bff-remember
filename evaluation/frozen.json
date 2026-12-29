@@ -1,0 +1,19 @@
+{
+  "version": "rules-1",
+  "rules": "df64ae01ecd2858d7c85f597c10ce9c281554f495669646cb365bce1981c2405",
+  "files": {
+    "checklist.ts": "a371a50bdc2832f4f8578f8edabf6a1d6a49d3d14e346a4e3b842429f6632a7c",
+    "classify.ts": "2b48e3622ccbd08899b0978d7ca91669aa7ae2234afa2476173bf6bdc4191d5b",
+    "contact.ts": "1a41dae87cab47430e967469fdf2804210f8f952cdee73613ea1042e2eee5945",
+    "lexicon.ts": "161d195903fad6539f138df23fc3180f7fdd61541aee60781fb7eaae6eb4b3e0",
+    "names.ts": "9417fe1f2853cd533435ceb15cdfe654a491edeba22f57654fbc944e7b3622ad",
+    "numbers.ts": "4ca3258a1e6585371e1dc6880c6c3161633d14bfdb0b20f3a62dad61aca251f9",
+    "questions.ts": "588b90b494c4771c49316b433fe679da5049a7da4b48be5e5330bbad1a246e72",
+    "text.ts": "e9d7c99dea8f63c769c8417b025210d5eddcdefe71721eef5bfbad9069b1e248"
+  },
+  "data": {
+    "train": "c9d532f7483f0abe681d5f4efe00c12209f1360a584fd967fc6ee99e1a36c051",
+    "validation": "341b17b2f108d2d8a02b3c363bec0913c8e517bb3de8fac22ab5bb88d4f1747b",
+    "test": "5333a251a24c4d300fc0167fe78c450131adf2e053a842aedbc7f0eca8529a1a"
+  }
+}

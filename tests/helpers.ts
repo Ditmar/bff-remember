@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import type { FastifyBaseLogger } from 'fastify'
 import { pino } from 'pino'
 import { inject } from 'vitest'
 import { compose, type Overrides } from '../src/composition.ts'
@@ -26,13 +27,17 @@ export function memoryStorage() {
 export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
 
 /** The whole API with a real database and an in-memory mailbox. */
-export async function startApi(overrides: Overrides = {}, env: Record<string, string> = {}) {
+export async function startApi(
+  overrides: Overrides = {},
+  env: Record<string, string> = {},
+  logger: FastifyBaseLogger = pino({ level: 'silent' }),
+) {
   const mailbox = new Map<string, string>()
   const clock = { now: new Date() }
   const storage = memoryStorage()
   const app = await compose(
     readConfig({ DATABASE_URL: inject('databaseUrl'), CODE_SECRET: 'x'.repeat(32), ...env }),
-    pino({ level: 'silent' }),
+    logger,
     {
       email: { sendCode: async (email, code) => void mailbox.set(email, code) },
       clock: () => clock.now,

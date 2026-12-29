@@ -3,9 +3,29 @@ import type { Language } from './language.ts'
 import type { Photo } from './photo.ts'
 
 export interface Task {
+  /** Without a time, the last millisecond of the day on the phone, so that it is not overdue before. */
   dueAt: Date | null
+  /** Always false without a date. */
+  hasTime: boolean
   completedAt: Date | null
 }
+
+/** The day that the words of a memory are about, such as "tomorrow". Only the app can tell: it knows the time zone. */
+export interface MentionedDate {
+  /** It can be in the past. Without a time, the last millisecond of the day on the phone, as in a task. */
+  at: Date
+  hasTime: boolean
+}
+
+export interface ChecklistItem {
+  /** Made by the app, so that trying again never adds it twice. Only unique within its memory. */
+  id: string
+  text: string
+  completedAt: Date | null
+}
+
+export const MAX_CHECKLIST_ITEMS = 50
+export const MAX_CHECKLIST_ITEM_LENGTH = 120
 
 export interface Memory {
   id: string
@@ -16,10 +36,14 @@ export interface Memory {
   place: string | null
   item: string | null
   task: Task | null
+  /** Only to find it when asking about a day: it is not something to do and nobody is reminded. */
+  mentionedDate: MentionedDate | null
   /** Null for memories saved before the app said it: the server's default language is used. */
   language: Language | null
   /** The oldest first. */
   photos: Photo[]
+  /** In the order of the person. It is not searched, so changing it computes no vector. */
+  checklist: ChecklistItem[]
   indexed: boolean
   createdAt: Date
   updatedAt: Date
@@ -30,8 +54,12 @@ export interface MemoryInput {
   person?: string | null | undefined
   place?: string | null | undefined
   item?: string | null | undefined
-  task?: { dueAt: Date | null } | null | undefined
+  /** Apps from before dates without a time don't send `hasTime`. */
+  task?: { dueAt: Date | null; hasTime?: boolean | undefined } | null | undefined
+  /** The whole list: an item that is missing is removed. */
+  checklist?: { id: string; text: string; completed: boolean }[] | undefined
   language?: Language | undefined
+  mentionedDate?: MentionedDate | null | undefined
 }
 
 export type MemoryChanges = { [K in keyof MemoryInput]?: MemoryInput[K] | undefined }
@@ -45,9 +73,11 @@ export function createMemory(id: string, userId: string, input: MemoryInput, now
     person: input.person ?? null,
     place: input.place ?? null,
     item: input.item ?? null,
-    task: input.task ? { dueAt: input.task.dueAt, completedAt: null } : null,
+    task: input.task ? { dueAt: input.task.dueAt, hasTime: hasTime(input.task), completedAt: null } : null,
+    mentionedDate: input.mentionedDate ?? null,
     language: input.language ?? null,
     photos: [],
+    checklist: listOf(input.checklist ?? [], [], now),
     indexed: false,
     createdAt: now,
     updatedAt: now,
@@ -62,8 +92,12 @@ export function editMemory(current: Memory, changes: MemoryChanges, now: Date): 
     place: changes.place === undefined ? current.place : changes.place,
     item: changes.item === undefined ? current.item : changes.item,
     language: changes.language ?? current.language,
+    checklist: changes.checklist ? listOf(changes.checklist, current.checklist, now) : current.checklist,
     updatedAt: now,
   }
+  if (changes.mentionedDate !== undefined) edited.mentionedDate = changes.mentionedDate
+  // The date of other words. An app from before this field changes the text without saying anything of it.
+  else if (edited.text !== current.text) edited.mentionedDate = null
   if (changes.task === null) {
     edited.task = null
   } else if (changes.task) {
@@ -71,9 +105,34 @@ export function editMemory(current: Memory, changes: MemoryChanges, now: Date): 
     // An overdue task can still be edited as long as its date stays the same.
     const dateChanged = dueAt?.getTime() !== current.task?.dueAt?.getTime()
     if (dueAt && dateChanged) requireFutureDate(dueAt, now)
-    edited.task = { dueAt, completedAt: current.task?.completedAt ?? null }
+    edited.task = {
+      dueAt,
+      // An app that doesn't know about it and sends the same date has not changed it.
+      hasTime: hasTime(changes.task, dateChanged || !current.task ? true : current.task.hasTime),
+      completedAt: current.task?.completedAt ?? null,
+    }
   }
   return edited
+}
+
+function hasTime(task: NonNullable<MemoryInput['task']>, missing = true): boolean {
+  return task.dueAt !== null && (task.hasTime ?? missing)
+}
+
+/** An item that was already done keeps when. */
+function listOf(items: NonNullable<MemoryInput['checklist']>, current: ChecklistItem[], now: Date): ChecklistItem[] {
+  const before = new Map(current.map(({ id, completedAt }) => [id, completedAt]))
+  return items.map(({ id, text, completed }) => ({ id, text, completedAt: completed ? (before.get(id) ?? now) : null }))
+}
+
+export function sameChecklist(a: ChecklistItem[], b: ChecklistItem[]): boolean {
+  return (
+    a.length === b.length &&
+    a.every(({ id, text, completedAt }, index) => {
+      const other = b[index]
+      return other?.id === id && other.text === text && other.completedAt?.getTime() === completedAt?.getTime()
+    })
+  )
 }
 
 export function setCompleted(current: Memory, completed: boolean, now: Date): Memory {

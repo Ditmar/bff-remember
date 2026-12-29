@@ -1,0 +1,45 @@
+{
+  "id": "0b8f6c1e-3a52-4d7e-9c11-5e2a7f4b9d01",
+  "text": "número de Charly 75732654",
+  "person": null,
+  "place": null,
+  "item": null,
+  "task": null,
+  "language": "es",
+  "photos": [],
+  "indexed": false,
+  "createdAt": "2026-12-28T14:00:00.000Z",
+  "updatedAt": "2026-12-28T14:00:00.000Z",
+  "checklist": [],
+  "mentionedDate": null,
+  "suggestions": {
+    "intent": "CREATE_CONTACT",
+    "score": null,
+    "entities": [
+      {
+        "type": "person",
+        "text": "Charly",
+        "start": 10,
+        "end": 16
+      },
+      {
+        "type": "phone",
+        "text": "75732654",
+        "start": 17,
+        "end": 25
+      }
+    ],
+    "actions": [
+      {
+        "id": "96261a61-6d36-55e8-b7e0-142ca771b804",
+        "type": "CREATE_CONTACT",
+        "requiresConfirmation": true,
+        "data": {
+          "name": "Charly",
+          "phone": "75732654",
+          "phoneE164": null
+        }
+      }
+    ]
+  }
+}

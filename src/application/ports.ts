@@ -1,3 +1,5 @@
+import type { Classification } from '../domain/intents/classify.ts'
+import type { Language } from '../domain/language.ts'
 import type { Memory } from '../domain/memory.ts'
 import type { Photo } from '../domain/photo.ts'
 
@@ -19,6 +21,9 @@ export interface MemoryFilter {
   /** To-dos whose date is in [dueFrom, dueTo), done or not: what there is on a day. Sorted by date. */
   dueFrom?: Date | undefined
   dueTo?: Date | undefined
+  /** Any memory whose date is in [dateFrom, dateTo): the one of its to-do or, if it has none, the one it mentions. Sorted by it. */
+  dateFrom?: Date | undefined
+  dateTo?: Date | undefined
   /** The same detail, without minding capitals: "carlos" finds "Carlos", not "Carlos Pérez". */
   person?: string | undefined
   place?: string | undefined
@@ -32,17 +37,24 @@ export interface MemoryRepository {
   list(userId: string, filter: MemoryFilter): Promise<Page<Memory>>
   /**
    * Saves only if nobody changed it since `readAt` (its `updatedAt` when read);
-   * otherwise returns false. `reindex` invalidates the stored vector.
+   * otherwise returns false. `content` invalidates the stored vector, and
+   * `checklist` replaces the items.
    */
-  save(memory: Memory, readAt: Date, reindex: boolean): Promise<boolean>
+  save(memory: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean>
+  /** Atomic. Does nothing if the item isn't there or is already so; otherwise the memory counts as changed. */
+  setItemCompleted(userId: string, id: string, itemId: string, completed: boolean, now: Date): Promise<void>
   delete(userId: string, id: string): Promise<boolean>
   /** Best match first. */
   searchByMeaning(
     userId: string,
-    query: { vector: number[]; model: string; minSimilarity: number; limit: number },
+    query: { vector: number[]; model: string; minSimilarity: number; minShareOfBest: number; limit: number },
   ): Promise<Memory[]>
-  /** Best match first. */
-  searchByKeywords(userId: string, query: string, limit: number): Promise<Memory[]>
+  /**
+   * Best match first. `also` says which memories count without having every word
+   * of the question: those that can't be found by meaning yet, or, when nothing
+   * can, those that have the most words.
+   */
+  searchByKeywords(userId: string, query: string, options: { also: 'notIndexed' | 'closest'; limit: number }): Promise<Memory[]>
 }
 
 export interface IndexJob {
@@ -64,7 +76,24 @@ export interface EmbeddingGenerator {
   readonly model: string
   /** Lowest similarity (0 to 1) accepted as a result. Depends on the model. */
   readonly minSimilarity: number
+  /** A result also needs this share (0 to 1) of the similarity of the best one. 0: it is not compared with it. */
+  readonly minShareOfBest: number
   generate(texts: string[], kind: 'document' | 'query'): Promise<number[][]>
+}
+
+export interface IntentClassifier {
+  /** Changes with anything that can change a result. */
+  readonly version: string
+  /** Abstains, with `intent: null`, in a language it doesn't know or without one. */
+  classify(text: string, language: Language | null): Promise<Classification>
+}
+
+export interface PhoneNumbers {
+  /**
+   * The number as +59175732654. Null if it isn't valid in that region or, when it
+   * starts with "+", in any. A region it doesn't know is the same as none.
+   */
+  toE164(phone: string, region: string | undefined): string | null
 }
 
 export interface User {

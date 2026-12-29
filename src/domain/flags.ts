@@ -22,6 +22,16 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'People can add photos to their memories. It is always off on a server without a photo storage (PHOTOS_BUCKET).',
   },
+  mentionedDates: {
+    enabled: true,
+    sentToApp: true,
+    description: 'The app sends the date that the words of a memory mention, so that asking about a day finds it. It creates no to-do and no reminder.',
+  },
+  suggestions: {
+    enabled: false,
+    sentToApp: true,
+    description: 'After saving a memory, the app offers what can be done with it, such as creating a contact. The person always confirms it.',
+  },
 } as const satisfies Record<string, FlagDefinition>
 
 export type Flag = keyof typeof flagDefinitions

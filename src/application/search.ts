@@ -20,10 +20,10 @@ export class Search {
   ) {}
 
   async find(userId: string, query: string, limit: number): Promise<SearchResponse> {
-    const [byMeaning, byKeywords] = await Promise.all([
-      this.byMeaning(userId, query),
-      this.repository.searchByKeywords(userId, query, CANDIDATES),
-    ])
+    const byMeaning = await this.byMeaning(userId, query)
+    // With meaning, sharing one word says nothing. Without it, words are all there is.
+    const also = byMeaning ? 'notIndexed' : 'closest'
+    const byKeywords = await this.repository.searchByKeywords(userId, query, { also, limit: CANDIDATES })
     const memories = fuse(byMeaning ?? [], byKeywords).slice(0, limit)
     return {
       mode: byMeaning ? 'meaning' : 'keywords',
@@ -40,8 +40,8 @@ export class Search {
       this.logger.error({ err }, 'Could not search by meaning; using keywords only')
     }
     if (!vector) return null
-    const { model, minSimilarity } = this.embeddings
-    return this.repository.searchByMeaning(userId, { vector, model, minSimilarity, limit: CANDIDATES })
+    const { model, minSimilarity, minShareOfBest } = this.embeddings
+    return this.repository.searchByMeaning(userId, { vector, model, minSimilarity, minShareOfBest, limit: CANDIDATES })
   }
 }
 

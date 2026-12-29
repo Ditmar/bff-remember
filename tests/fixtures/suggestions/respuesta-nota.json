@@ -1,0 +1,21 @@
+{
+  "id": "c2a1b0f9-8e7d-4c6b-a5f4-e3d2c1b0a903",
+  "text": "Ayer compramos leche, huevos y azúcar",
+  "person": null,
+  "place": null,
+  "item": null,
+  "task": null,
+  "language": "es",
+  "photos": [],
+  "indexed": false,
+  "createdAt": "2026-12-28T14:00:00.000Z",
+  "updatedAt": "2026-12-28T14:00:00.000Z",
+  "checklist": [],
+  "mentionedDate": null,
+  "suggestions": {
+    "intent": "GENERAL_MEMORY",
+    "score": null,
+    "entities": [],
+    "actions": []
+  }
+}

@@ -11,6 +11,7 @@ import type { Memories } from '../../application/memories.ts'
 import type { Photos } from '../../application/photos.ts'
 import type { IdentityProvider } from '../../application/ports.ts'
 import type { Search } from '../../application/search.ts'
+import type { Suggester } from '../../application/suggestions.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
 import { flagRoutes } from './flag-routes.ts'
@@ -23,6 +24,7 @@ export interface Services {
   memories: Memories
   photos: Photos
   search: Search
+  suggester: Suggester
   /** Throws if the database does not respond. */
   checkHealth: () => Promise<void>
 }
@@ -47,7 +49,7 @@ export async function createServer(services: Services, options: ServerOptions): 
   handleErrors(app)
 
   await app.register(helmet)
-  await app.register(cors, { origin: options.webOrigins, methods: ['GET', 'POST', 'PATCH', 'DELETE'] })
+  await app.register(cors, { origin: options.webOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] })
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' })
   if (options.docs) {
     await app.register(swagger, {

@@ -1,0 +1,24 @@
+{
+  "checklist": [
+    {
+      "id": "636416e5-ca23-5e12-a409-6a896d2415e6",
+      "text": "leche",
+      "completed": false
+    },
+    {
+      "id": "ccc029cc-4125-5669-b2d1-e8dda3be378a",
+      "text": "huevos",
+      "completed": false
+    },
+    {
+      "id": "80378b3a-1eb3-5558-8c60-17ca8b9a24f3",
+      "text": "dos kilos de azúcar",
+      "completed": false
+    }
+  ],
+  "task": {
+    "dueAt": "2026-12-30T03:59:59.999Z",
+    "hasTime": false
+  },
+  "updatedAt": "2026-12-28T14:00:00.000Z"
+}

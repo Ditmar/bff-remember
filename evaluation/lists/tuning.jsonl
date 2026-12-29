@@ -1,0 +1,68 @@
+{"id": "tuning-es-01", "language": "es", "challenge": "commas", "text": "Comprar pan de molde, queso crema y jamón de pavo para el desayuno", "items": ["pan de molde", "queso crema", "jamón de pavo"]}
+{"id": "tuning-es-02", "language": "es", "challenge": "commas", "text": "Me falta comprar harina, levadura y mantequilla sin sal", "items": ["harina", "levadura", "mantequilla sin sal"]}
+{"id": "tuning-es-03", "language": "es", "challenge": "commas", "text": "Comprar comida para el perro, arena para el gato y alpiste", "items": ["comida para el perro", "arena para el gato", "alpiste"]}
+{"id": "tuning-es-04", "language": "es", "challenge": "commas", "text": "Comprar en la farmacia paracetamol, curitas y alcohol en gel", "items": ["paracetamol", "curitas", "alcohol en gel"]}
+{"id": "tuning-es-05", "language": "es", "challenge": "commas", "text": "No olvidar el pasaporte, los boletos y el cargador del celular", "items": ["pasaporte", "boletos", "cargador del celular"]}
+{"id": "tuning-es-06", "language": "es", "challenge": "commas", "text": "Mañana llevar a la oficina la laptop, el cargador y los audífonos", "items": ["laptop", "cargador", "audífonos"]}
+{"id": "tuning-es-07", "language": "es", "challenge": "unpunctuated", "text": "comprar arroz integral aceite de girasol y sal fina", "items": ["arroz integral", "aceite de girasol", "sal fina"]}
+{"id": "tuning-es-08", "language": "es", "challenge": "unpunctuated", "text": "mañana comprar yerba mate galletas de agua y mermelada de durazno", "items": ["yerba mate", "galletas de agua", "mermelada de durazno"]}
+{"id": "tuning-es-09", "language": "es", "challenge": "unpunctuated", "text": "necesito pilas un cargador y cinta adhesiva", "items": ["pilas", "un cargador", "cinta adhesiva"]}
+{"id": "tuning-es-10", "language": "es", "challenge": "unpunctuated", "text": "comprar café té azúcar y leche en polvo", "items": ["café", "té", "azúcar", "leche en polvo"]}
+{"id": "tuning-es-11", "language": "es", "challenge": "unpunctuated", "text": "hay que comprar papel higiénico jabón champú y pasta de dientes", "items": ["papel higiénico", "jabón", "champú", "pasta de dientes"]}
+{"id": "tuning-es-12", "language": "es", "challenge": "lines", "text": "Súper\n- pan integral\n- 2 litros de leche\n- yogur griego", "items": ["pan integral", "2 litros de leche", "yogur griego"]}
+{"id": "tuning-es-13", "language": "es", "challenge": "lines", "text": "Lista de compras\narroz\nfideos\nsalsa de tomate", "items": ["arroz", "fideos", "salsa de tomate"]}
+{"id": "tuning-es-14", "language": "es", "challenge": "lines", "text": "Comprar:\n1. Detergente\n2. Esponjas\n3. Bolsas de basura", "items": ["Detergente", "Esponjas", "Bolsas de basura"]}
+{"id": "tuning-es-15", "language": "es", "challenge": "lines", "text": "☐ sacar el pasaporte\n☐ cambiar dólares\n☐ reservar el hotel", "items": ["sacar el pasaporte", "cambiar dólares", "reservar el hotel"]}
+{"id": "tuning-es-16", "language": "es", "challenge": "quantities", "text": "Comprar 3 manzanas, media docena de huevos y 1/2 kilo de carne molida", "items": ["3 manzanas", "media docena de huevos", "1/2 kilo de carne molida"]}
+{"id": "tuning-es-17", "language": "es", "challenge": "quantities", "text": "comprar 2 kg de papa 1 kg de cebolla y 500 g de zanahoria", "items": ["2 kg de papa", "1 kg de cebolla", "500 g de zanahoria"]}
+{"id": "tuning-es-18", "language": "es", "challenge": "quantities", "text": "traer un paquete de arroz dos bolsas de pan y tres botellas de agua", "items": ["un paquete de arroz", "dos bolsas de pan", "tres botellas de agua"]}
+{"id": "tuning-es-19", "language": "es", "challenge": "and-inside", "text": "Comprar champú, sal y pimienta, y servilletas", "items": ["champú", "sal y pimienta", "servilletas"]}
+{"id": "tuning-es-20", "language": "es", "challenge": "and-inside", "text": "Comprar sándwiches de jamón y queso, jugo de naranja y papas fritas", "items": ["sándwiches de jamón y queso", "jugo de naranja", "papas fritas"]}
+{"id": "tuning-es-21", "language": "es", "challenge": "and-inside", "text": "Comprar aguja e hilo, botones y tela", "items": ["aguja e hilo", "botones", "tela"]}
+{"id": "tuning-es-22", "language": "es", "challenge": "and-inside", "text": "Imprimir el contrato e ir al banco", "items": ["Imprimir el contrato", "ir al banco"]}
+{"id": "tuning-es-23", "language": "es", "challenge": "tasks", "text": "tengo que llamar al plomero pagar el alquiler y comprar pan", "items": ["llamar al plomero", "pagar el alquiler", "comprar pan"]}
+{"id": "tuning-es-24", "language": "es", "challenge": "tasks", "text": "mañana llevar el auto al mecánico comprar un regalo para mamá y preparar la cena", "items": ["llevar el auto al mecánico", "comprar un regalo para mamá", "preparar la cena"]}
+{"id": "tuning-es-25", "language": "es", "challenge": "tasks", "text": "Lavar la ropa, limpiar la cocina, barrer el patio y regar las plantas", "items": ["Lavar la ropa", "limpiar la cocina", "barrer el patio", "regar las plantas"]}
+{"id": "tuning-es-26", "language": "es", "challenge": "tasks", "text": "Comprar leche, pan y llamar a mi mamá", "items": ["leche", "pan", "llamar a mi mamá"]}
+{"id": "tuning-es-27", "language": "es", "challenge": "date", "text": "El viernes comprar carbón, chorizos y pan", "items": ["carbón", "chorizos", "pan"]}
+{"id": "tuning-es-28", "language": "es", "challenge": "date", "text": "Comprar flores, globos y una torta para el sábado", "items": ["flores", "globos", "una torta"]}
+{"id": "tuning-es-29", "language": "es", "challenge": "date", "text": "Comprar tinta, hojas y carpetas mañana a las 10", "items": ["tinta", "hojas", "carpetas"]}
+{"id": "tuning-es-30", "language": "es", "challenge": "date", "text": "Para el lunes: terminar el informe, enviar la factura y revisar el contrato", "items": ["terminar el informe", "enviar la factura", "revisar el contrato"]}
+{"id": "tuning-en-01", "language": "en", "challenge": "commas", "text": "Tomorrow buy whole wheat bread, cream cheese and turkey", "items": ["whole wheat bread", "cream cheese", "turkey"]}
+{"id": "tuning-en-02", "language": "en", "challenge": "commas", "text": "Buy dog food, cat litter and birdseed", "items": ["dog food", "cat litter", "birdseed"]}
+{"id": "tuning-en-03", "language": "en", "challenge": "commas", "text": "Don't forget the passport, the tickets and the phone charger", "items": ["passport", "tickets", "phone charger"]}
+{"id": "tuning-en-04", "language": "en", "challenge": "commas", "text": "Get screws, nails and a measuring tape from the hardware store", "items": ["screws", "nails", "a measuring tape"]}
+{"id": "tuning-en-05", "language": "en", "challenge": "commas", "text": "We're out of coffee, sugar and paper towels", "items": ["coffee", "sugar", "paper towels"]}
+{"id": "tuning-en-06", "language": "en", "challenge": "commas", "text": "Pack sunscreen, a towel and flip flops for the beach", "items": ["sunscreen", "a towel", "flip flops"]}
+{"id": "tuning-en-07", "language": "en", "challenge": "unpunctuated", "text": "buy brown rice olive oil and sea salt", "items": ["brown rice", "olive oil", "sea salt"]}
+{"id": "tuning-en-08", "language": "en", "challenge": "unpunctuated", "text": "we need toilet paper dish soap and trash bags", "items": ["toilet paper", "dish soap", "trash bags"]}
+{"id": "tuning-en-09", "language": "en", "challenge": "unpunctuated", "text": "buy apples bananas grapes and strawberries", "items": ["apples", "bananas", "grapes", "strawberries"]}
+{"id": "tuning-en-10", "language": "en", "challenge": "unpunctuated", "text": "need batteries a charger and duct tape", "items": ["batteries", "a charger", "duct tape"]}
+{"id": "tuning-en-11", "language": "en", "challenge": "unpunctuated", "text": "tomorrow get orange juice frozen peas and vanilla ice cream", "items": ["orange juice", "frozen peas", "vanilla ice cream"]}
+{"id": "tuning-en-12", "language": "en", "challenge": "lines", "text": "Groceries\nmilk\neggs\nsour cream", "items": ["milk", "eggs", "sour cream"]}
+{"id": "tuning-en-13", "language": "en", "challenge": "lines", "text": "Shopping list:\n- 2 lbs of ground beef\n- hamburger buns\n- ketchup", "items": ["2 lbs of ground beef", "hamburger buns", "ketchup"]}
+{"id": "tuning-en-14", "language": "en", "challenge": "lines", "text": "1. Call the dentist\n2. Renew my passport\n3. Book the flights", "items": ["Call the dentist", "Renew my passport", "Book the flights"]}
+{"id": "tuning-en-15", "language": "en", "challenge": "lines", "text": "[ ] sweep the garage\n[ ] fix the lamp\n[ ] return the books", "items": ["sweep the garage", "fix the lamp", "return the books"]}
+{"id": "tuning-en-16", "language": "en", "challenge": "quantities", "text": "Buy half a gallon of milk, 3 green apples and 200 g of smoked salmon", "items": ["half a gallon of milk", "3 green apples", "200 g of smoked salmon"]}
+{"id": "tuning-en-17", "language": "en", "challenge": "quantities", "text": "buy 2 pounds of potatoes 1 pound of onions and a bag of carrots", "items": ["2 pounds of potatoes", "1 pound of onions", "a bag of carrots"]}
+{"id": "tuning-en-18", "language": "en", "challenge": "quantities", "text": "get a dozen eggs two loaves of bread and a bottle of wine", "items": ["a dozen eggs", "two loaves of bread", "a bottle of wine"]}
+{"id": "tuning-en-19", "language": "en", "challenge": "and-inside", "text": "Buy peanut butter and jelly, bread and milk", "items": ["peanut butter and jelly", "bread", "milk"]}
+{"id": "tuning-en-20", "language": "en", "challenge": "and-inside", "text": "Get shampoo, salt and pepper, and napkins", "items": ["shampoo", "salt and pepper", "napkins"]}
+{"id": "tuning-en-21", "language": "en", "challenge": "and-inside", "text": "Pick up fish and chips, coleslaw and a lemonade", "items": ["fish and chips", "coleslaw", "a lemonade"]}
+{"id": "tuning-en-22", "language": "en", "challenge": "tasks", "text": "I have to finish the report email the client and book a room", "items": ["finish the report", "email the client", "book a room"]}
+{"id": "tuning-en-23", "language": "en", "challenge": "tasks", "text": "Tomorrow I need to walk the dog, do the laundry and bake a cake", "items": ["walk the dog", "do the laundry", "bake a cake"]}
+{"id": "tuning-en-24", "language": "en", "challenge": "tasks", "text": "Clean the kitchen, vacuum the living room, water the plants", "items": ["Clean the kitchen", "vacuum the living room", "water the plants"]}
+{"id": "tuning-en-25", "language": "en", "challenge": "tasks", "text": "Buy milk, bread and call my mom", "items": ["milk", "bread", "call my mom"]}
+{"id": "tuning-en-26", "language": "en", "challenge": "date", "text": "On Friday buy charcoal, sausages and buns", "items": ["charcoal", "sausages", "buns"]}
+{"id": "tuning-en-27", "language": "en", "challenge": "date", "text": "Buy stamps, envelopes and printer paper tomorrow at 10", "items": ["stamps", "envelopes", "printer paper"]}
+{"id": "tuning-en-28", "language": "en", "challenge": "date", "text": "buy milk and eggs tomorrow", "items": ["milk", "eggs"]}
+{"id": "tuning-en-29", "language": "en", "challenge": "date", "text": "Bring the tent, the stove and an extra blanket on Saturday", "items": ["tent", "stove", "an extra blanket"]}
+{"id": "tuning-en-30", "language": "en", "challenge": "date", "text": "Tomorrow: send the invoice, sign the contract, pay the rent", "items": ["send the invoice", "sign the contract", "pay the rent"]}
+{"id": "tuning-es-31", "language": "es", "challenge": "no-list", "text": "Ayer compré pan, leche y queso", "items": null}
+{"id": "tuning-es-32", "language": "es", "challenge": "no-list", "text": "La sopa lleva zanahoria, cebolla y apio", "items": null}
+{"id": "tuning-es-33", "language": "es", "challenge": "no-list", "text": "leche huevos pan", "items": null}
+{"id": "tuning-es-34", "language": "es", "challenge": "no-list", "text": "Comprar algo para Ana y Luis", "items": null}
+{"id": "tuning-en-31", "language": "en", "challenge": "no-list", "text": "Yesterday we cleaned the kitchen, the garage and the yard", "items": null}
+{"id": "tuning-en-32", "language": "en", "challenge": "no-list", "text": "The soup has carrots, onions and celery", "items": null}
+{"id": "tuning-en-33", "language": "en", "challenge": "no-list", "text": "Did I pay the rent, the water and the electricity", "items": null}
+{"id": "tuning-en-34", "language": "en", "challenge": "no-list", "text": "Maybe buy apples or pears, not sure", "items": null}

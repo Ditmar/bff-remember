@@ -22,6 +22,7 @@ Interactive documentation: <http://localhost:3333/docs>. In development, login c
 | --- | --- |
 | `npm test` | Runs the tests on an embedded Postgres; Docker is not needed |
 | `npm run typecheck` | Checks the types |
+| `npx tsx tests/local-api.ts` | Starts the API with suggestions on and an embedded Postgres, to try the app without Docker or keys. Everything is lost on closing it |
 | `npm run db:migrate -- --name change` | Creates a migration after editing `prisma/schema.prisma` |
 | `npm run db:studio` | Browses the data |
 | `npm run flags` | Lists the feature flags, or changes one |
@@ -40,9 +41,10 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `DELETE /v1/auth/sessions/current` | Sign out |
 | `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
-| `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `person`, `place`, `item` |
+| `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `dateFrom` and `dateTo` for everything of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
 | `POST /v1/memories/:id/complete` and `/reopen` | Complete or reopen a to-do |
+| `POST /v1/memories/:id/checklist/:itemId/complete` and `/reopen` | Check off or reopen one item of the list |
 | `PUT`, `DELETE /v1/memories/:id/photos/:photoId` | Add or remove a photo |
 | `POST /v1/search` | Find memories by asking |
 
@@ -53,8 +55,10 @@ What the app needs to know:
 - `POST /auth/codes` returns a `codeId`, needed to sign in along with the code.
 - Access tokens last 15 minutes. Run one refresh at a time.
 - Create the `id` of each new memory in the app, so that retrying never duplicates it.
-- To ask what there is on a day, send its start and the start of the next one in the time zone of the phone: `dueFrom=2026-12-28T00:00:00-04:00&dueTo=2026-12-29T00:00:00-04:00`. It brings the to-dos of that day, done or not, by time. `person`, `place` and `item` find the same detail without minding capitals: `carlos` finds `Carlos`, not `Carlos Pérez`.
+- To ask what there is on a day, send its start and the start of the next one in the time zone of the phone: `dateFrom=2026-12-28T00:00:00-04:00&dateTo=2026-12-29T00:00:00-04:00`. It brings the to-dos of that day, done or not, and the memories whose words mention it, by time. `dueFrom` and `dueTo` only bring the to-dos. See [The date in the words](#the-date-in-the-words). `person`, `place` and `item` find the same detail without minding capitals: `carlos` finds `Carlos`, not `Carlos Pérez`.
+- When saving, send the `region` of the phone (`BO`), so its numbers can be read. Any value is accepted: one that is not known counts as missing. It is not stored.
 - When editing, send the `updatedAt` you last received. A 409 means it changed on another device: load it again.
+- A memory can have a list (`checklist`), and a to-do can have a date without a time (`task.hasTime: false`). See [Lists and dates without a time](#lists-and-dates-without-a-time).
 - Photos are sent one at a time, as the raw image (`Content-Type: image/jpeg`, `png` or `webp`), with an `id` made in the app too. Each memory returns them in `photos`, oldest first, each with a `url` that works for an hour.
 
 ## Architecture
@@ -62,7 +66,7 @@ What the app needs to know:
 ```
 src/domain        Rules, with no dependencies
 src/application   Use cases, and the ports they need (ports.ts)
-src/adapters      Prisma, Voyage, email and HTTP
+src/adapters      Prisma, Voyage, email, phone numbers, intents and HTTP
 src/composition.ts  Chooses the adapter for each port
 ```
 
@@ -107,6 +111,80 @@ Turning it on again does not close the sessions already open.
 
 On by default, but only when photos can be stored (`PHOTOS_BUCKET`). Without storage it is always off, and `FLAG_PHOTOS=on` stops the server from starting.
 
+### `mentionedDates`
+
+On by default. While it is on, the app sends the date that the words of a memory mention, and asks about a day with `dateFrom` and `dateTo`. The API takes both in any case, because an app can have an old value of the flag. See [The date in the words](#the-date-in-the-words).
+
+### `suggestions`
+
+Off by default. While it is on, `POST /v1/memories` also says what can be done with the note. See [Suggestions](#suggestions).
+
+## Suggestions
+
+"número de Charly 75732654" can become a contact. With the `suggestions` flag on, the answer to `POST /v1/memories` has one more field, also when a retry gets a memory that was already saved:
+
+```json
+"suggestions": {
+  "intent": "CREATE_CONTACT",
+  "score": null,
+  "entities": [
+    { "type": "person", "text": "Charly", "start": 10, "end": 16 },
+    { "type": "phone", "text": "75732654", "start": 17, "end": 25 }
+  ],
+  "actions": [{
+    "id": "96261a61-6d36-55e8-b7e0-142ca771b804",
+    "type": "CREATE_CONTACT",
+    "requiresConfirmation": true,
+    "data": { "name": "Charly", "phone": "75732654", "phoneE164": "+59175732654" }
+  }]
+}
+```
+
+- The API only proposes. It doesn't touch the contacts of the phone nor fill in `person`, and it stores nothing of this.
+- They come from rules in Spanish and English (`src/domain/intents`), not from a model: no network, no vector and no Voyage. When in doubt, `intent` is `null` and there are no actions.
+- `phoneE164` needs a number that is valid in the `region` that was sent, or written with `+`. The language never decides the country.
+- `id` is always the same for the same memory, so a retry doesn't offer it twice.
+- "Comprar pan, leche y huevos" gets a `CREATE_CHECKLIST` action, with `"data": { "items": [{ "id": "…", "text": "pan" }, …] }`. The app sends those `id` back in `checklist` when the person confirms, so trying again never makes a second list. It has no date: only the phone knows its time zone.
+- An item keeps its amount ("dos kilos de azúcar"). If it isn't clear where each one ends, there is no proposal. `npx tsx evaluation/lists.ts` measures it.
+- `suggestions` is missing when the flag is off, when something failed, or when the text sent in a retry isn't the saved one. The memory is saved anyway. Editing, listing and searching never have it.
+- Logs only have the type of an error, never words of the note, phone numbers or the region.
+
+## Lists and dates without a time
+
+They need no flag here, because an app can have an old value of it: the app decides when to offer them.
+
+**`checklist`** comes with every memory, `[]` when it has none:
+
+```json
+"checklist": [{ "id": "636416e5-ca23-5e12-a409-6a896d2415e6", "text": "milk", "completedAt": null }]
+```
+
+- Send it when saving or editing as `{ "id", "text", "completed" }`, with an `id` made in the app. It is the whole list, in order: an item that is missing is removed. Without `checklist`, an edit leaves it as it was.
+- Up to 50 items of 1 to 120 characters. An `id` is unique within its memory.
+- Checking one off doesn't need `updatedAt` and can be repeated, but it changes the `updatedAt` of the memory. It doesn't complete the to-do, nor the other way round.
+- Items are not searched, so changing them never calls Voyage. They are deleted with their memory.
+
+**`task.hasTime`** is `false` when only the day matters. Then `dueAt` is the last millisecond of that day on the phone, so it isn't overdue before and `dueFrom` and `dueTo` find it. The API doesn't know the time zone: it doesn't check it.
+
+Apps from before these fields keep working. If `hasTime` is missing, the date has a time, unless an edit sends the same `dueAt` again: then it stays as it was. An API from before them answers 400, so update the API first.
+
+## The date in the words
+
+"Pasado mañana tengo que ir al doctor", saved on the 28th, is about the 30th. That day is not in the words, so no search can find it by asking on the 29th about "mañana". The app works it out, because only the phone knows its time zone, and sends it:
+
+```json
+"mentionedDate": { "at": "2026-12-31T03:59:59.999Z", "hasTime": false }
+```
+
+- It is only for finding the memory: it makes no to-do, sends no reminder and isn't in `status=pending` nor in `dueFrom` and `dueTo`.
+- With `hasTime: false`, `at` is the last millisecond of that day on the phone, as in a to-do.
+- `dateFrom` and `dateTo` look at the date of the to-do or, when it has none, at `mentionedDate`. A memory comes once, even if it has both.
+- An edit without `mentionedDate` leaves it as it was, unless the text changes: then it is removed, because it was the date of other words. Apps from before this field do that.
+- One that isn't valid counts as missing: it never stops a memory from being saved.
+- Memories saved before this have `null`.
+
+An API from before it answers 400 to the field and to the filters. Before going back to one, turn `mentionedDates` off, wait for the apps to notice, and remove `FLAG_MENTIONED_DATES`: that API doesn't start with it.
+
 ## Photos
 
 They are kept in a bucket that speaks the S3 API: Cloudflare R2, whose downloads cost nothing. To set it up in Cloudflare:
@@ -123,8 +201,22 @@ Deleting a photo, a memory or the account deletes its files in the background: t
 
 Each search combines meaning (vectors) with keywords. Vectors are computed in the background, so saving never waits, and keywords still work if the provider is down.
 
+Only what has to do with the question comes back:
+
+- **By meaning**, what reaches `VOYAGE_MIN_SIMILARITY` and also 0.8 times the similarity of the best one. A question with a clear answer doesn't bring what only looks a bit like it.
+- **By words**, the memories that have all the words that matter. If they have no vector yet, one of the words is enough: a memory can be found as soon as it is saved. If the provider is down, those that match the most words.
+
 Keywords are read in the language of each memory: the app sends it as `language` (`es`, `en`…) when it saves a memory or changes its text. With it, "llave" finds "llaves", and words like "la" or "the" match nothing. Memories saved without one use `SEARCH_LANGUAGE`. Languages that Postgres has no rules for are compared word by word.
 
-`EMBEDDINGS=local` only compares similar words. To search by meaning, use `EMBEDDINGS=voyage` with a `VOYAGE_API_KEY`; memories are then sent to Voyage. `VOYAGE_MIN_SIMILARITY` is an initial value: adjust it with real questions. Switching models indexes everything again by itself.
+`EMBEDDINGS=local` only compares similar words. To search by meaning, use `EMBEDDINGS=voyage` with a `VOYAGE_API_KEY`; memories are then sent to Voyage. `VOYAGE_MIN_SIMILARITY` is 0.38 by default, measured with `voyage-4`. Switching models indexes everything again by itself.
 
 Use Prisma 7: `prisma@latest` on npm is currently a release candidate of version 8 without `migrate dev`.
+
+To measure the real search with 65 notes and 42 questions, on an embedded Postgres and without calling Voyage:
+
+```bash
+npx tsx evaluation/search/measure.ts             # the questions used to choose the limits
+npx tsx evaluation/search/measure.ts --held-out  # the others: only totals, so as not to adjust to them
+```
+
+It needs the vectors in `evaluation/.cache`, which is not in git. Without them it stops and says so.

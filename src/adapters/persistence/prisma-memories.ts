@@ -6,8 +6,11 @@ import { Prisma } from '../../generated/prisma/client.ts'
 import { photoOf } from './prisma-photos.ts'
 import type { PrismaClient } from './prisma.ts'
 
-const withPhotos = { photos: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] } } satisfies Prisma.MemoryInclude
-type Row = Prisma.MemoryGetPayload<{ include: typeof withPhotos }>
+const whole = {
+  photos: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  checklist: { orderBy: { position: 'asc' } },
+} satisfies Prisma.MemoryInclude
+type Row = Prisma.MemoryGetPayload<{ include: typeof whole }>
 
 /** The text search configuration of the language of `memory`, a code that may be null. */
 function configurationOf(memory: Prisma.Sql, defaultLanguage: Language): Prisma.Sql {
@@ -30,15 +33,32 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   ) {}
 
   async create(m: Memory): Promise<boolean> {
-    const { count } = await this.db.memory.createMany({
-      data: [{ id: m.id, userId: m.userId, createdAt: m.createdAt, nextIndexAt: m.createdAt, ...columns(m) }],
-      skipDuplicates: true,
-    })
-    return count === 1
+    if (m.checklist.length === 0) {
+      const { count } = await this.db.memory.createMany({
+        data: [{ id: m.id, userId: m.userId, createdAt: m.createdAt, nextIndexAt: m.createdAt, ...columns(m) }],
+        skipDuplicates: true,
+      })
+      return count === 1
+    }
+    // One statement: the memory is never there without its list. If it was already there, nothing changes.
+    const c = columns(m)
+    const created = await this.db.$queryRaw<{ id: string }[]>`
+      WITH saved AS (
+        INSERT INTO memories (id, user_id, text, person, place, item, is_task, due_at, due_has_time, completed_at,
+          mentioned_at, mentioned_has_time, language, created_at, updated_at, next_index_at)
+        VALUES (${m.id}::uuid, ${m.userId}::uuid, ${c.text}, ${c.person}, ${c.place}, ${c.item}, ${c.isTask}::boolean,
+          ${c.dueAt}::timestamptz, ${c.dueHasTime}::boolean, ${c.completedAt}::timestamptz,
+          ${c.mentionedAt}::timestamptz, ${c.mentionedHasTime}::boolean, ${c.language},
+          ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz)
+        ON CONFLICT DO NOTHING
+        RETURNING id
+      ), items AS (${insertItems(m)})
+      SELECT id FROM saved`
+    return created.length === 1
   }
 
   async get(userId: string, id: string): Promise<Memory | null> {
-    const row = await this.db.memory.findFirst({ where: { id, userId }, include: withPhotos })
+    const row = await this.db.memory.findFirst({ where: { id, userId }, include: whole })
     return row && this.toDomain(row)
   }
 
@@ -59,12 +79,13 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       ...(filter.item && { item: same(filter.item) }),
     }
     const cursor = filter.cursor === undefined ? undefined : parseCursor(filter.cursor)
+    if (filter.dateFrom || filter.dateTo) return this.listByDate(userId, base, filter, cursor)
     const after = cursor && (byDue ? afterDue(cursor) : afterCreated(cursor))
 
     const [total, rows] = await Promise.all([
       this.db.memory.count({ where: base }),
       this.db.memory.findMany({
-        include: withPhotos,
+        include: whole,
         where: after ? { AND: [base, after] } : base,
         orderBy: byDue
           ? [{ dueAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
@@ -82,20 +103,93 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     }
   }
 
-  async save(m: Memory, readAt: Date, reindex: boolean): Promise<boolean> {
-    const { count } = await this.db.memory.updateMany({
-      where: { id: m.id, userId: m.userId, updatedAt: readAt },
-      data: {
-        ...columns(m),
-        ...(reindex && {
-          embeddingModel: null,
-          revision: { increment: 1 },
-          indexAttempts: 0,
-          nextIndexAt: m.updatedAt,
-        }),
-      },
+  /** The date of a memory is in one of two columns, and Prisma can't sort by both: the dates of those days are sorted here. */
+  private async listByDate(
+    userId: string,
+    base: Prisma.MemoryWhereInput,
+    { dateFrom, dateTo, limit }: MemoryFilter,
+    cursor: Cursor | undefined,
+  ): Promise<Page<Memory>> {
+    if (cursor && !cursor.date) throw invalidCursor()
+    const during = { ...(dateFrom && { gte: dateFrom }), ...(dateTo && { lt: dateTo }) }
+    const rows = await this.db.memory.findMany({
+      select: { id: true, dueAt: true, mentionedAt: true },
+      where: { AND: [base, { OR: [{ isTask: true, dueAt: during }, { dueAt: null, mentionedAt: during }] }] },
     })
-    return count === 1
+    const dated = rows
+      .map(({ id, dueAt, mentionedAt }) => ({ id, date: (dueAt ?? mentionedAt)! }))
+      .sort((a, b) => a.date.getTime() - b.date.getTime() || (a.id < b.id ? -1 : 1))
+    const after = ({ id, date }: { id: string; date: Date }) =>
+      !cursor?.date || date > cursor.date || (date.getTime() === cursor.date.getTime() && id > cursor.id)
+    const rest = dated.filter(after)
+    const page = rest.slice(0, limit)
+    const last = page.at(-1)
+    return {
+      items: await this.load(userId, page),
+      next: rest.length > limit && last ? formatCursor(last.date, last.id) : null,
+      total: dated.length,
+    }
+  }
+
+  async save(m: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean> {
+    if (!changed.checklist) {
+      const { count } = await this.db.memory.updateMany({
+        where: { id: m.id, userId: m.userId, updatedAt: readAt },
+        data: {
+          ...columns(m),
+          ...(changed.content && {
+            embeddingModel: null,
+            revision: { increment: 1 },
+            indexAttempts: 0,
+            nextIndexAt: m.updatedAt,
+          }),
+        },
+      })
+      return count === 1
+    }
+    // One statement, for the memory and its list. The items are replaced only if the memory was saved.
+    const c = columns(m)
+    const reindex = changed.content
+      ? Prisma.sql`, embedding_model = NULL, revision = revision + 1, index_attempts = 0, next_index_at = ${m.updatedAt}::timestamptz`
+      : Prisma.empty
+    const saved = await this.db.$queryRaw<{ id: string }[]>`
+      WITH saved AS (
+        UPDATE memories
+        SET text = ${c.text}, person = ${c.person}, place = ${c.place}, item = ${c.item}, is_task = ${c.isTask}::boolean,
+          due_at = ${c.dueAt}::timestamptz, due_has_time = ${c.dueHasTime}::boolean,
+          completed_at = ${c.completedAt}::timestamptz, mentioned_at = ${c.mentionedAt}::timestamptz,
+          mentioned_has_time = ${c.mentionedHasTime}::boolean, language = ${c.language},
+          updated_at = ${c.updatedAt}::timestamptz${reindex}
+        WHERE id = ${m.id}::uuid AND user_id = ${m.userId}::uuid AND updated_at = ${readAt}::timestamptz
+        RETURNING id
+      ), removed AS (
+        DELETE FROM checklist_items i USING saved
+        WHERE i.memory_id = saved.id AND i.id <> ALL (${m.checklist.map(({ id }) => id)}::uuid[])
+      ), items AS (
+        ${insertItems(m)}
+        ON CONFLICT (memory_id, id) DO UPDATE
+        SET text = excluded.text, position = excluded.position, completed_at = excluded.completed_at
+      )
+      SELECT id FROM saved`
+    return saved.length === 1
+  }
+
+  async setItemCompleted(userId: string, id: string, itemId: string, completed: boolean, now: Date): Promise<void> {
+    // The memory is locked before its item, as when saving. `updated_at` always
+    // goes forward, so that an edit of what was there before is refused.
+    await this.db.$executeRaw`
+      WITH mine AS (
+        SELECT id FROM memories WHERE id = ${id}::uuid AND user_id = ${userId}::uuid FOR UPDATE
+      ), changed AS (
+        UPDATE checklist_items i
+        SET completed_at = CASE WHEN ${completed}::boolean THEN ${now}::timestamptz END
+        FROM mine
+        WHERE i.memory_id = mine.id AND i.id = ${itemId}::uuid
+          AND (i.completed_at IS NOT NULL) <> ${completed}::boolean
+        RETURNING i.memory_id
+      )
+      UPDATE memories SET updated_at = GREATEST(${now}::timestamptz, updated_at + interval '1 millisecond')
+      WHERE id IN (SELECT memory_id FROM changed)`
   }
 
   async delete(userId: string, id: string): Promise<boolean> {
@@ -105,40 +199,56 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
 
   async searchByMeaning(
     userId: string,
-    { vector, model, minSimilarity, limit }: { vector: number[]; model: string; minSimilarity: number; limit: number },
+    { vector, model, minSimilarity, minShareOfBest, limit }: Parameters<MemoryRepository['searchByMeaning']>[1],
   ): Promise<Memory[]> {
     const v = JSON.stringify(vector)
     const ranked = await this.db.$queryRaw<{ id: string }[]>`
-      SELECT id FROM memories
-      WHERE user_id = ${userId}::uuid
-        AND embedding_model = ${model}
-        AND 1 - (embedding <=> ${v}::vector) >= ${minSimilarity}::float8
-      ORDER BY embedding <=> ${v}::vector, created_at DESC
+      WITH compared AS (
+        SELECT id, created_at, 1 - (embedding <=> ${v}::vector) AS similarity
+        FROM memories
+        WHERE user_id = ${userId}::uuid AND embedding_model = ${model}
+      )
+      SELECT id FROM compared
+      WHERE similarity >= ${minSimilarity}::float8
+        AND similarity >= ${minShareOfBest}::float8 * (SELECT max(similarity) FROM compared)
+      ORDER BY similarity DESC, created_at DESC
       LIMIT ${limit}::int`
     return this.load(userId, ranked)
   }
 
-  async searchByKeywords(userId: string, query: string, limit: number): Promise<Memory[]> {
+  async searchByKeywords(
+    userId: string,
+    query: string,
+    { also, limit }: Parameters<MemoryRepository['searchByKeywords']>[2],
+  ): Promise<Memory[]> {
     // Each memory, and the question, are read in the language of that memory, so
-    // that both have the same stems. One matching word is enough; memories that
-    // match more words come first.
+    // that both have the same stems and neither counts the common words.
     const configuration = configurationOf(Prisma.sql`m.language`, this.defaultLanguage)
+    const accepted =
+      also === 'closest' ? Prisma.sql`matched = max(matched) OVER ()` : Prisma.sql`matched = asked OR NOT indexed`
     const ranked = await this.db.$queryRaw<{ id: string }[]>`
       WITH mine AS (
-        SELECT m.id, m.created_at, ${configuration} AS configuration,
-          concat_ws(' ', m.text, m.person, m.place, m.item) AS content
+        SELECT m.id, m.created_at, m.embedding_model IS NOT DISTINCT FROM ${this.model} AS indexed,
+          ${configuration} AS configuration, concat_ws(' ', m.text, m.person, m.place, m.item) AS content
         FROM memories m
         WHERE m.user_id = ${userId}::uuid
+      ), matches AS (
+        SELECT mine.id, mine.created_at, mine.indexed, cardinality(d.words) AS asked,
+          (SELECT count(*) FROM unnest(d.words) AS word WHERE word = ANY (tsvector_to_array(d.doc))) AS matched,
+          ts_rank(d.doc, d.any_word) AS rank
+        FROM mine
+        CROSS JOIN LATERAL (
+          SELECT
+            to_tsvector(mine.configuration, mine.content) AS doc,
+            tsvector_to_array(to_tsvector(mine.configuration, ${query})) AS words,
+            replace(plainto_tsquery(mine.configuration, ${query})::text, '&', '|')::tsquery AS any_word
+        ) d
+      ), chosen AS (
+        SELECT id, created_at, matched, rank, ${accepted} AS accepted FROM matches WHERE matched > 0
       )
-      SELECT mine.id
-      FROM mine
-      CROSS JOIN LATERAL (
-        SELECT
-          to_tsvector(mine.configuration, mine.content) AS doc,
-          replace(plainto_tsquery(mine.configuration, ${query})::text, '&', '|')::tsquery AS q
-      ) d
-      WHERE d.doc @@ d.q
-      ORDER BY ts_rank(d.doc, d.q) DESC, mine.created_at DESC
+      SELECT id FROM chosen
+      WHERE accepted
+      ORDER BY matched DESC, rank DESC, created_at DESC
       LIMIT ${limit}::int`
     return this.load(userId, ranked)
   }
@@ -185,7 +295,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     if (ranked.length === 0) return []
     const rows = await this.db.memory.findMany({
       where: { userId, id: { in: ranked.map((r) => r.id) } },
-      include: withPhotos,
+      include: whole,
     })
     const byId = new Map(rows.map((r) => [r.id, this.toDomain(r)]))
     return ranked.flatMap(({ id }) => byId.get(id) ?? [])
@@ -199,9 +309,11 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       person: r.person,
       place: r.place,
       item: r.item,
-      task: r.isTask ? { dueAt: r.dueAt, completedAt: r.completedAt } : null,
+      task: r.isTask ? { dueAt: r.dueAt, hasTime: r.dueAt !== null && r.dueHasTime, completedAt: r.completedAt } : null,
+      mentionedDate: r.mentionedAt && { at: r.mentionedAt, hasTime: r.mentionedHasTime },
       language: r.language,
       photos: r.photos.map(photoOf),
+      checklist: r.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt })),
       indexed: r.embeddingModel === this.model,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
@@ -217,10 +329,24 @@ function columns(m: Memory) {
     item: m.item,
     isTask: m.task !== null,
     dueAt: m.task?.dueAt ?? null,
+    // As the default of the column when there is no date.
+    dueHasTime: m.task?.dueAt ? m.task.hasTime : true,
     completedAt: m.task?.completedAt ?? null,
+    mentionedAt: m.mentionedDate?.at ?? null,
+    mentionedHasTime: m.mentionedDate?.hasTime ?? true,
     language: m.language,
     updatedAt: m.updatedAt,
   }
+}
+
+/** The items of a memory that was written in the same statement, as `saved`. */
+function insertItems({ checklist }: Memory): Prisma.Sql {
+  const rows = checklist.map(({ id, text, completedAt }, position) => ({ id, text, position, completed_at: completedAt }))
+  return Prisma.sql`
+    INSERT INTO checklist_items (memory_id, id, text, position, completed_at)
+    SELECT saved.id, i.id, i.text, i.position, i.completed_at
+    FROM saved, jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
+      AS i(id uuid, text text, position int, completed_at timestamptz)`
 }
 
 interface Cursor {

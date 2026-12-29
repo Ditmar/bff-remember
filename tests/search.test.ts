@@ -13,6 +13,7 @@ function byTopic(model = 'topics'): EmbeddingGenerator & { down: boolean } {
   return {
     model,
     minSimilarity: 0.5,
+    minShareOfBest: 0,
     down: false,
     async generate(list) {
       if (this.down) throw new Error('provider down')
@@ -136,6 +137,73 @@ test('keyword search can work in Spanish', async () => {
   await ana.call('POST', '/memories', { text: 'Le presté mi escalera a Carlos' })
   const { body } = await ana.call('POST', '/search', { query: '¿a quién le presto las escaleras?' })
   expect(texts(body)).toEqual(['Le presté mi escalera a Carlos'])
+})
+
+describe('only what has to do with the question', () => {
+  /** Each text has the similarity it says with any question: "0.7 ladder". */
+  function bySimilarity(minShareOfBest = 0.8): EmbeddingGenerator & { down: boolean } {
+    return {
+      model: 'similarity',
+      minSimilarity: 0.38,
+      minShareOfBest,
+      down: false,
+      async generate(list, kind) {
+        if (this.down) throw new Error('Voyage responded 429')
+        return list.map((text) => {
+          const similarity = kind === 'query' ? 1 : Number.parseFloat(text)
+          return [similarity, Math.sqrt(1 - similarity ** 2), ...new Array<number>(1022).fill(0)]
+        })
+      },
+    }
+  }
+  async function withNotes(embeddings: EmbeddingGenerator, ...notes: string[]) {
+    api = await startApi({ embeddings })
+    const ana = await api.signIn()
+    for (const text of notes) await ana.call('POST', '/memories', { text, language: 'en' })
+    await api.indexer.drain()
+    const find = async (query: string) => texts((await ana.call('POST', '/search', { query })).body)
+    return { ana, find }
+  }
+
+  test('close to the best one, and never below the minimum', async () => {
+    const { find } = await withNotes(bySimilarity(), '0.7 one', '0.57 two', '0.55 three', '0.39 four')
+    expect(await find('xyz')).toEqual(['0.7 one', '0.57 two'])
+  })
+
+  test('a weak best one is not enough, and without a share only the minimum counts', async () => {
+    const weak = await withNotes(bySimilarity(), '0.37 one', '0.36 two')
+    expect(await weak.find('xyz')).toEqual([])
+    await api.close()
+    const local = await withNotes(bySimilarity(0), '0.9 one', '0.4 two', '0.37 three')
+    expect(await local.find('xyz')).toEqual(['0.9 one', '0.4 two'])
+  })
+
+  test('sharing one word is not enough; having all of them is', async () => {
+    const { find } = await withNotes(bySimilarity(), '0.1 lent the ladder to Carlos', '0.1 Carlos likes coffee', '0.1 the ladder is broken')
+    expect(await find('Did Carlos get the ladder?')).toEqual([])
+    expect(await find('the ladder of Carlos')).toEqual(['0.1 lent the ladder to Carlos'])
+  })
+
+  test('a memory just saved is found by some of its words until it has a vector', async () => {
+    const embeddings = bySimilarity()
+    const { ana, find } = await withNotes(embeddings, '0.1 the ladder is broken')
+    const { generate } = embeddings
+    embeddings.generate = async function (list, kind) {
+      if (kind === 'document') throw new Error('Voyage responded 429')
+      return generate.call(this, list, kind)
+    }
+    await ana.call('POST', '/memories', { text: '0.1 lent the ladder to Beto', language: 'en' })
+    expect(await find('who has the ladder of the garage?')).toEqual(['0.1 lent the ladder to Beto'])
+  })
+
+  test('when the provider is down, those with the most words, and not all that share one', async () => {
+    const embeddings = bySimilarity()
+    const { find } = await withNotes(embeddings, '0.1 lent the ladder to Carlos', '0.1 Carlos likes coffee', '0.1 the ladder is broken')
+    embeddings.down = true
+    expect(await find('When did Carlos take the ladder?')).toEqual(['0.1 lent the ladder to Carlos'])
+    expect((await find('ladder')).sort()).toEqual(['0.1 lent the ladder to Carlos', '0.1 the ladder is broken'])
+    expect(await find('bicycle')).toEqual([])
+  })
 })
 
 test('symbols in the query do not break the search', async () => {
