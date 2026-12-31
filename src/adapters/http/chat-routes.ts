@@ -5,7 +5,7 @@ import type { ShownMessage } from '../../application/conversations.ts'
 import { proposalOutput } from '../../application/tools/tool.ts'
 import { isTimeZone } from '../../domain/zones.ts'
 import { identityOf, requireIdentity } from './identity.ts'
-import { date, errorOutput, spaceId, words } from './schemas.ts'
+import { date, errorOutput, repeatRule, spaceId, words } from './schemas.ts'
 import type { Services } from './server.ts'
 
 const base = { tags: ['chat'], security: [{ token: [] }] }
@@ -25,7 +25,7 @@ const messageOutput = z.object({
         status: z.enum(['proposed', 'accepted', 'done', 'failed', 'cancelled', 'expired']),
         proposal: proposalOutput.nullable().describe('What to show before saying yes. null when it is over'),
         expiresAt: z.string(),
-        memory: z.object({ id: z.string(), text: z.string(), due: z.object({ at: z.string(), hasTime: z.boolean() }).nullable().describe('While it is to be done') }).nullable().describe('What was saved, as it is now'),
+        memory: z.object({ id: z.string(), text: z.string(), due: z.object({ at: z.string(), hasTime: z.boolean(), repeat: repeatRule.optional() }).nullable().describe('While it is to be done') }).nullable().describe('What was saved, as it is now'),
         buttons: z.array(z.object({ id: z.string(), choice: z.enum(['accept', 'reject']) })).describe('To send back as `content` of type `button`. Only while it waits'),
       })).describe('What was really written, or waits for the person, as it is now. Show this, and not what the text says'),
     })

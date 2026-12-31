@@ -9,7 +9,7 @@ import { startApi, type Api } from './helpers.ts'
 // Thursday, ten in the morning in La Paz.
 const NOW = new Date('2026-12-31T14:00:00.000Z')
 const timeZone = 'America/La_Paz'
-const nothing: ContextAnswer = { person: null, place: null, item: null, todo: false, when: null }
+const nothing: ContextAnswer = { person: null, place: null, item: null, todo: false, when: null, repeat: null }
 const read = (text: string, given: Partial<ContextAnswer>, zone = timeZone) => contextFrom({ text, timeZone: zone }, { ...nothing, ...given }, NOW)
 
 describe('what is taken from the answer of the AI', () => {

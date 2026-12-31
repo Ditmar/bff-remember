@@ -2,10 +2,12 @@ import { z } from 'zod'
 import { type Document, isAudio, type Reading } from '../../domain/document.ts'
 import { contradictions, knownFacts } from '../../domain/fact.ts'
 import { loanEvents } from '../../domain/loans.ts'
-import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory } from '../../domain/memory.ts'
+import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory, type Task } from '../../domain/memory.ts'
 import type { Photo } from '../../domain/photo.ts'
+import { mondayFirst, occurrences, type Repeat } from '../../domain/repeat.ts'
 import { personalSpaceOf, type Role, type SpaceKind } from '../../domain/space.ts'
 import { warrantyOf } from '../../domain/warranty.ts'
+import { isTimeZone } from '../../domain/zones.ts'
 
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
 
@@ -67,6 +69,21 @@ export const searchFilter = z
 
 export const factValue = words.min(1, 'Write the right value.').max(500)
 
+const day = z.iso.date()
+export const repeatRule = z.object({
+  days: z.array(z.enum(mondayFirst)).describe('From Monday to Sunday'),
+  until: z.string().describe('The last day that can have one, such as 2027-03-30'),
+})
+const repeat = z
+  .strictObject({
+    days: z.array(z.enum(mondayFirst)).min(1, 'Choose at least one day.').max(7),
+    until: day.optional().describe('Its last day. Without it, three months'),
+    timeZone: z.string().max(60).refine(isTimeZone, 'Use a time zone such as America/La_Paz.').describe('Where those days are'),
+  })
+  .nullable()
+  .optional()
+  .describe('A series: it is done again on those days, at the time of `dueAt`, that moves to the first of them. null: only once. Without it, an edit leaves it as it was')
+
 const task = z
   .strictObject({
     dueAt: date.nullable(),
@@ -76,6 +93,7 @@ const task = z
       .describe(
         'false: only the day matters, and `dueAt` is its last millisecond on the phone. If it is missing, it has a time, unless an edit sends the same date again: then it stays as it was',
       ),
+    repeat,
   })
   .nullable()
 const checklist = z
@@ -203,6 +221,10 @@ export const memoryOutput = z.object({
       dueAt: z.string().nullable(),
       hasTime: z.boolean().describe('false: any time of that day, or no date'),
       completedAt: z.string().nullable(),
+      repeat: repeatRule
+        .extend({ timeZone: z.string(), upcoming: z.array(z.string()).describe('Its next dates, for the phone to warn about them. As `dueAt`') })
+        .optional()
+        .describe('Only of a series. `dueAt` is always the next one to be done, and completing it goes on to the one after it'),
     })
     .nullable(),
   language: z.string().nullable().describe("null if it was saved without one: the server's default is used"),
@@ -384,8 +406,15 @@ function presentFacts({ facts }: Memory): Pick<z.infer<typeof memoryOutput>, 'fa
   }
 }
 
+/** iOS keeps 64 alerts in all. The later ones come as the first ones pass. */
+const MOST_UPCOMING = 30
+const presentRepeat = ({ dueAt, hasTime, completedAt }: Task, repeat: Repeat, now: Date) => ({
+  days: repeat.days, until: repeat.until, timeZone: repeat.timeZone,
+  upcoming: dueAt && !completedAt ? occurrences({ dueAt, hasTime }, repeat, now, MOST_UPCOMING).map((at) => at.toISOString()) : [],
+})
+
 /** `userId`: who is going to see it. */
-export async function present(m: Memory, userId: string, urlOf: PhotoUrl, documentUrl: DocumentUrl): Promise<z.infer<typeof memoryOutput>> {
+export async function present(m: Memory, userId: string, urlOf: PhotoUrl, documentUrl: DocumentUrl, now: Date): Promise<z.infer<typeof memoryOutput>> {
   const photos = await Promise.all(m.photos.map((photo) => presentPhoto(photo, urlOf, m.readings)))
   const documents = (await Promise.all(m.documents.map((one) => presentDocument(one, documentUrl, m.readings)))).filter((one) => one !== null)
   const warranty = warrantyOf(m.facts)
@@ -399,6 +428,7 @@ export async function present(m: Memory, userId: string, urlOf: PhotoUrl, docume
       dueAt: m.task.dueAt?.toISOString() ?? null,
       hasTime: m.task.hasTime,
       completedAt: m.task.completedAt?.toISOString() ?? null,
+      ...(m.task.repeat && { repeat: presentRepeat(m.task, m.task.repeat, now) }),
     },
     language: m.language,
     photos: photos.filter((photo) => photo !== null),

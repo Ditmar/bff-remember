@@ -32,6 +32,11 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'After saving a memory, the app offers what can be done with it, such as creating a contact. The person always confirms it.',
   },
+  series: {
+    enabled: false,
+    sentToApp: true,
+    description: 'Something to do can repeat on some days of the week, until a day. The assistant and saving with the AI can create them too. While it is off no new ones are made, and those that exist go on.',
+  },
   serverNotifications: {
     enabled: false,
     sentToApp: true,

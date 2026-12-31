@@ -26,6 +26,8 @@ export class Memories {
     private readonly plan: (memory: Memory, userId: string) => Promise<NewJob[]> = async () => [],
     /** Refuses a customer that the person can't see there. */
     private readonly checkCustomer: (place: Entered, customerId: string) => Promise<void> = async () => {},
+    /** Whether new series can be made. */
+    private readonly canRepeat: () => Promise<boolean> = async () => true,
   ) {}
 
   /**
@@ -43,6 +45,7 @@ export class Memories {
     if (existing) return { memory: existing, isNew: false }
 
     if (!canWrite(place.space)) throw forbidden('You can only read in this space.')
+    await this.checkRepeat(input.task)
     if (input.audience) await this.checkAudience(place, input.audience)
     if (input.customerId) await this.checkCustomer(place, input.customerId)
     const memory = createMemory(id, place, input, this.clock())
@@ -69,6 +72,7 @@ export class Memories {
   async edit(userId: string, id: string, changes: MemoryChanges, seenAt: Date): Promise<Memory> {
     const { memory: current, place } = await this.getTo('edit', userId, id)
     if (current.updatedAt.getTime() !== seenAt.getTime()) throw changedElsewhere()
+    await this.checkRepeat(changes.task, current)
     if (changes.audience) {
       if (current.userId !== userId) throw forbidden('Only who wrote it can choose who sees it.')
       await this.checkAudience(place, changes.audience)
@@ -98,9 +102,11 @@ export class Memories {
     return this.get(userId, id)
   }
 
-  async setCompleted(userId: string, id: string, completed: boolean): Promise<Memory> {
+  /** `seen`: in a series, the date of the one that the person saw. */
+  async setCompleted(userId: string, id: string, completed: boolean, seen?: Date | null): Promise<Memory> {
     const { memory: current } = await this.getTo('complete', userId, id)
-    const edited = setCompleted(current, completed, this.clock())
+    const edited = setCompleted(current, completed, this.clock(), seen)
+    if (edited === current) return current
     await this.save(userId, edited, current, { action: 'complete', content: false, checklist: false, audience: false })
     return edited
   }
@@ -130,6 +136,11 @@ export class Memories {
     const place = await this.spaces.enter(userId, memory.spaceId)
     if (!can(action, place.space, memory.userId === userId)) throw forbidden("You can't do that with this memory.")
     return { memory, place }
+  }
+
+  /** One that already repeats can always be changed. */
+  async checkRepeat(task: MemoryInput['task'], current?: Memory): Promise<void> {
+    if (task?.repeat && !current?.task?.repeat && !(await this.canRepeat())) throw new AppError('feature_off', 'Reminders that repeat are not available right now.')
   }
 
   private async checkAudience({ spaceId, space }: Entered, audience: Audience): Promise<void> {

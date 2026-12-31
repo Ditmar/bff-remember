@@ -4,6 +4,7 @@ import type { ChatMessage, ChatReference } from '../../domain/conversation.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
 import { isVisible, visibleTo } from './access.ts'
 import { insertJobs } from './prisma-jobs.ts'
+import { repeatOf } from './prisma-memories.ts'
 import type { PrismaClient } from './prisma.ts'
 
 const withReferences = { references: { select: { memoryId: true, version: true, isShown: true } } } satisfies Prisma.ChatMessageInclude
@@ -75,8 +76,11 @@ export class PrismaConversations implements ConversationRepository {
 
   async look({ userId, spaceId }: Place, ids: string[]): Promise<Map<string, Looked>> {
     if (!ids.length) return new Map()
-    const rows = await this.db.memory.findMany({ where: { AND: [{ id: { in: ids } }, visibleTo(userId, this.clock(), spaceId)] }, select: { id: true, text: true, updatedAt: true, dueAt: true, dueHasTime: true, completedAt: true } })
-    return new Map(rows.map(({ id, text, updatedAt, dueAt, dueHasTime, completedAt }) => [id, { version: updatedAt, text, due: dueAt && !completedAt ? { at: dueAt, hasTime: dueHasTime } : null }]))
+    const rows = await this.db.memory.findMany({ where: { AND: [{ id: { in: ids } }, visibleTo(userId, this.clock(), spaceId)] }, select: { id: true, text: true, updatedAt: true, dueAt: true, dueHasTime: true, dueRepeat: true, completedAt: true } })
+    return new Map(rows.map(({ id, text, updatedAt, dueAt, dueHasTime, dueRepeat, completedAt }) => {
+      const repeat = repeatOf(dueRepeat)
+      return [id, { version: updatedAt, text, due: dueAt && !completedAt ? { at: dueAt, hasTime: dueHasTime, ...(repeat && { repeat: { days: repeat.days, until: repeat.until } }) } : null }]
+    }))
   }
 
   async link(userId: string, actionId: string, memoryId: string): Promise<void> {

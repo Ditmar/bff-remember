@@ -64,6 +64,13 @@ const isMore: Record<AssistantLanguage, RegExp> = {
   es: /\b(?:antes|despues|cuando|cada|todos|todas|si|siempre|garantia|vence|venza|luego|tambien|ademas|busca|revisa)\b/,
   en: /\b(?:before|after|when|every|each|if|always|warranty|expires?|then|also|find|check)\b/,
 }
+/** On some days of the week, again and again. */
+const repeats: Record<AssistantLanguage, RegExp> = {
+  es: /\b(?:de (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo) a (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|los (?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)|(?:todos los|todas las|cada) (?:dias?|noches?|mananas?|tardes?|semanas?|mes(?:es)?|lunes|martes|miercoles|jueves|viernes|sabados?|domingos?)|a diario|diariamente|entre semana|(?:los )?fines de semana)\b/,
+  en: /\b(?:(?:from )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday) (?:to|through) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:mondays|tuesdays|wednesdays|thursdays|fridays|saturdays|sundays|weekdays|weekends)|(?:every|each) (?:day|night|morning|afternoon|evening|week|month|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|daily)\b/,
+}
+/** "Debo ejercitar" is something to do, and "debo 50 a Juan" is not. */
+const owes = /^debo\b/
 /**
  * Statements about how things are: what people save, and never something asked to an assistant.
  * Not what they paid, bought or gave back: it may be the end of something that they had to do.
@@ -111,13 +118,13 @@ export function routeOf(text: string, language: AssistantLanguage, { mentioned =
     return isSimple ? { to: 'search' } : AGENT
   }
   if (wantsWarning[language].test(plain)) {
-    return sentences.length === 1 && mentioned && reminds[language].test(plain) && !isMore[language].test(plain) ? { to: 'remind', due: mentioned } : AGENT
+    return sentences.length === 1 && mentioned && reminds[language].test(plain) && !isMore[language].test(plain) && !repeats[language].test(plain) ? { to: 'remind', due: mentioned } : AGENT
   }
   const { intent, entities } = classify(text, language)
   if (intent === 'CREATE_CHECKLIST' && !mentioned) return { to: 'save', checklist: entities.map(({ text }) => text) }
   if (intent === 'CREATE_CONTACT') return { to: 'save', person: entities.find(({ type }) => type === 'person')!.text }
   if (sentences.length !== 1) return AGENT
   // "Tomorrow I have the dentist" may be to remember, or to be reminded.
-  if (states[language].test(plain) && !mentioned) return { to: 'save' }
+  if (states[language].test(plain) && !mentioned && !(owes.test(plain) && repeats[language].test(plain))) return { to: 'save' }
   return AGENT
 }

@@ -168,8 +168,8 @@ export class Agent {
     }
   }
 
-  private use({ id, principal }: Task, { name, args }: AiToolCall, writes: boolean): Promise<ToolResult> {
-    return writes ? this.toolbox.write(principal, name, args, { key: `agent:${id}:${hash(name, args)}`, origin: 'agent' }) : this.toolbox.call(principal, name, args)
+  private use({ id, principal, timeZone }: Task, { name, args }: AiToolCall, writes: boolean): Promise<ToolResult> {
+    return writes ? this.toolbox.write(principal, name, inTheirZone(args, timeZone), { key: `agent:${id}:${hash(name, args)}`, origin: 'agent' }) : this.toolbox.call(principal, name, args)
   }
 
   private note(tool: string, writes: boolean, output: Record<string, unknown>, { written, seen }: Outcome): void {
@@ -223,6 +223,12 @@ function read(text: string): Answer | null {
   } catch {
     return null
   }
+}
+
+/** Where the days of a series are is known here: it is not for the AI to say. */
+function inTheirZone(args: unknown, timeZone: string): unknown {
+  const { repeat } = (args ?? {}) as { repeat?: unknown }
+  return typeof repeat === 'object' && repeat !== null ? { ...(args as object), repeat: { ...repeat, timeZone } } : args
 }
 
 const hash = (name: string, args: unknown) => createHash('sha256').update(JSON.stringify([name, sorted(args)])).digest('hex').slice(0, 32)

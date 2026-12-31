@@ -4,13 +4,17 @@ import type { Fact } from './fact.ts'
 import type { Language } from './language.ts'
 import { type Audience, EVERYONE } from './permissions.ts'
 import type { Photo } from './photo.ts'
+import { isSameRule, occurrences, type Repeat, type RepeatInput, startSeries } from './repeat.ts'
 
 export interface Task {
   /** Without a time, the last millisecond of the day on the phone, so that it is not overdue before. */
   dueAt: Date | null
   /** Always false without a date. */
   hasTime: boolean
+  /** Of a series, when its last one was done. */
   completedAt: Date | null
+  /** Null: it is only once. */
+  repeat: Repeat | null
 }
 
 /** The day that the words of a memory are about, such as "tomorrow". Only the app can tell: it knows the time zone. */
@@ -79,7 +83,7 @@ export interface MemoryInput {
   place?: string | null | undefined
   item?: string | null | undefined
   /** Apps from before dates without a time don't send `hasTime`. */
-  task?: { dueAt: Date | null; hasTime?: boolean | undefined } | null | undefined
+  task?: { dueAt: Date | null; hasTime?: boolean | undefined; /** Without it, an edit leaves it as it was. */ repeat?: RepeatInput | null | undefined } | null | undefined
   /** The whole list: an item that is missing is removed. */
   checklist?: { id: string; text: string; completed: boolean }[] | undefined
   language?: Language | undefined
@@ -97,7 +101,8 @@ export function createMemory(
   input: MemoryInput,
   now: Date,
 ): Memory {
-  if (input.task?.dueAt) requireFutureDate(input.task.dueAt, now)
+  const series = input.task?.repeat ? seriesOf(input.task, input.task.repeat, now) : null
+  if (input.task?.dueAt && !series) requireFutureDate(input.task.dueAt, now)
   return {
     id,
     userId,
@@ -108,7 +113,7 @@ export function createMemory(
     person: input.person ?? null,
     place: input.place ?? null,
     item: input.item ?? null,
-    task: input.task ? { dueAt: input.task.dueAt, hasTime: hasTime(input.task), completedAt: null } : null,
+    task: input.task ? { dueAt: input.task.dueAt, hasTime: hasTime(input.task), completedAt: null, repeat: null, ...series } : null,
     mentionedDate: input.mentionedDate ?? null,
     language: input.language ?? null,
     photos: [],
@@ -143,18 +148,31 @@ export function editMemory(current: Memory, changes: MemoryChanges, now: Date): 
   if (changes.task === null) {
     edited.task = null
   } else if (changes.task) {
-    const { dueAt } = changes.task
+    const { dueAt, repeat } = changes.task
+    const before = current.task?.repeat ?? null
     // An overdue task can still be edited as long as its date stays the same.
     const dateChanged = dueAt?.getTime() !== current.task?.dueAt?.getTime()
-    if (dueAt && dateChanged) requireFutureDate(dueAt, now)
+    const series = repeat && (dateChanged || !before || !isSameRule(before, repeat)) ? seriesOf(changes.task, repeat, now) : null
+    if (dueAt && dateChanged && !series) requireFutureDate(dueAt, now)
     edited.task = {
       dueAt,
       // An app that doesn't know about it and sends the same date has not changed it.
       hasTime: hasTime(changes.task, dateChanged || !current.task ? true : current.task.hasTime),
       completedAt: current.task?.completedAt ?? null,
+      repeat: repeat === null || !dueAt ? null : before,
+      // It has ones to do again.
+      ...(series && { ...series, completedAt: null }),
     }
   }
   return edited
+}
+
+function seriesOf(task: NonNullable<MemoryInput['task']>, repeat: RepeatInput, now: Date): { dueAt: Date; repeat: Repeat } {
+  if (!task.dueAt) {
+    const message = 'A series needs a date to start.'
+    throw new AppError('invalid_input', message, { 'task.repeat': message })
+  }
+  return startSeries({ dueAt: task.dueAt, hasTime: hasTime(task) }, repeat, now)
 }
 
 function hasTime(task: NonNullable<MemoryInput['task']>, missing = true): boolean {
@@ -177,10 +195,28 @@ export function sameChecklist(a: ChecklistItem[], b: ChecklistItem[]): boolean {
   )
 }
 
-export function setCompleted(current: Memory, completed: boolean, now: Date): Memory {
+/**
+ * In a series, it is about the next one only: the date goes on to the one after it, and those that were
+ * missed are left behind. `seen`: the date that the person saw. If it is no longer that one, it was
+ * already done, so trying again never does two. It returns the same memory if nothing changes.
+ */
+export function setCompleted(current: Memory, completed: boolean, now: Date, seen?: Date | null): Memory {
   if (!current.task) throw new AppError('not_a_task', "This memory isn't marked as a to-do.")
+  if (current.task.repeat) return setNextCompleted(current, current.task, current.task.repeat, completed, now, seen)
   const completedAt = completed ? (current.task.completedAt ?? now) : null
   return { ...current, task: { ...current.task, completedAt }, updatedAt: now }
+}
+
+function setNextCompleted(current: Memory, task: Task, repeat: Repeat, completed: boolean, now: Date, seen?: Date | null): Memory {
+  const { dueAt, hasTime, completedAt } = task
+  const change = (changes: Partial<Task>): Memory => ({ ...current, task: { ...task, ...changes }, updatedAt: now })
+  if (!completed) {
+    if (completedAt) return change({ completedAt: null })
+    return repeat.last ? change({ dueAt: repeat.last, repeat: { ...repeat, last: null } }) : current
+  }
+  if (completedAt || !dueAt || (seen && seen.getTime() !== dueAt.getTime())) return current
+  const [next] = occurrences({ dueAt, hasTime }, repeat, dueAt > now ? dueAt : now, 1)
+  return next ? change({ dueAt: next, repeat: { ...repeat, last: dueAt } }) : change({ completedAt: now })
 }
 
 /** The text the vector is computed from: the original words plus the details. */

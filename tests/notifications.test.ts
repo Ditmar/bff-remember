@@ -30,7 +30,7 @@ const push = {
 let api: Api
 let db: PrismaClient
 beforeAll(async () => {
-  api = await startApi({ push }, { FLAG_SERVER_NOTIFICATIONS: 'on' })
+  api = await startApi({ push }, { FLAG_SERVER_NOTIFICATIONS: 'on', FLAG_SERIES: 'on' })
   db = connect(inject('databaseUrl'))
 })
 beforeEach(async () => {
@@ -76,6 +76,19 @@ async function couple() {
 }
 
 describe('what is due in a household', () => {
+  test('a series warns each day, even if one of them was missed', async () => {
+    const { ana, a, l, spaceId } = await couple()
+    await save(ana, spaceId, { dueAt: THREE, repeat: { days: ['wednesday', 'thursday', 'saturday'], until: '2027-01-02', timeZone: LA_PAZ } })
+    const days: (string | undefined)[][] = []
+    for (const day of ['2026-12-30', '2026-12-31', '2027-01-01', '2027-01-02', '2027-01-06']) {
+      push.sent = []
+      await at(`${day}T19:00:00.000Z`)
+      await at(`${day}T19:01:00.000Z`)
+      days.push(reached())
+    }
+    expect(days).toEqual([[a, l], [a, l], [], [a, l], []])
+  })
+
   test('reaches everyone at its time, once, without its words', async () => {
     const { ana, a, l, spaceId } = await couple()
     const note = await save(ana, spaceId, { dueAt: THREE })
@@ -224,9 +237,9 @@ test('what is personal is up to the phone, and at work only who has to do it is 
 test('two servers at once warn only once, and none with the flag off', async () => {
   const { ana, a, l, spaceId } = await couple()
   await save(ana, spaceId, { dueAt: THREE })
-  const other = await startApi({ push }, { FLAG_SERVER_NOTIFICATIONS: 'on' })
+  const other = await startApi({ push }, { FLAG_SERVER_NOTIFICATIONS: 'on', FLAG_SERIES: 'on' })
   const off = await startApi({ push })
-  const none = await startApi({ push: null }, { FLAG_SERVER_NOTIFICATIONS: 'on' })
+  const none = await startApi({ push: null }, { FLAG_SERVER_NOTIFICATIONS: 'on', FLAG_SERIES: 'on' })
   for (const one of [api, other, off, none]) one.clock.now = new Date(THREE)
   await Promise.all([off, none].flatMap((one) => [one.notifier.drain(), one.jobs.drain()]))
   expect(await db.notification.count({ where: { memory: { spaceId } } })).toBe(0)

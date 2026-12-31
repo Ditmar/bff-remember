@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { Memory } from '../../domain/memory.ts'
+import { mondayFirst } from '../../domain/repeat.ts'
 import type { Members } from '../members.ts'
 import type { Entered } from '../spaces.ts'
 
@@ -19,7 +20,7 @@ export const referenceOutput = z.object({
   place: z.string().nullable(),
   item: z.string().nullable(),
   task: z
-    .object({ dueAt: z.string().nullable(), hasTime: z.boolean().describe('false: any time of that day'), completedAt: z.string().nullable() })
+    .object({ dueAt: z.string().nullable(), hasTime: z.boolean().describe('false: any time of that day'), completedAt: z.string().nullable(), repeat: z.object({ days: z.array(z.enum(mondayFirst)), until: z.string() }).optional().describe('A series: it is done again on those days until that one. `dueAt` is the next') })
     .nullable()
     .describe('null: it is not something to do'),
   mentionedDate: z.string().nullable().describe('The date that the words mention, if it is not something to do'),
@@ -42,7 +43,7 @@ export function reference(memory: Memory, authorOf: AuthorOf, length = EXCERPT):
   const { id, text, person, place, item, task, mentionedDate, createdAt } = memory
   return {
     memoryId: id, ...excerptOf(text, length), person, place, item,
-    task: task && { dueAt: iso(task.dueAt), hasTime: task.hasTime, completedAt: iso(task.completedAt) },
+    task: task && { dueAt: iso(task.dueAt), hasTime: task.hasTime, completedAt: iso(task.completedAt), ...(task.repeat && { repeat: { days: task.repeat.days, until: task.repeat.until } }) },
     mentionedDate: iso(mentionedDate?.at), createdAt: createdAt.toISOString(), author: authorOf(memory),
   }
 }

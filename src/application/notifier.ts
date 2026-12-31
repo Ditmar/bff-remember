@@ -1,5 +1,6 @@
 import { alertTime, isWarrantyTime, type NotificationKind, TOO_LATE, warrantyWords, wordsFor } from '../domain/notification.ts'
 import type { Memory } from '../domain/memory.ts'
+import { occurrences } from '../domain/repeat.ts'
 import type { Flags } from './flags.ts'
 import type { JobHandler, Jobs } from './jobs.ts'
 import type { Clock, Logger, MemoryRepository, NotificationRepository, PushSender } from './ports.ts'
@@ -12,6 +13,7 @@ export const CHECK = 'notification.check'
 const CHECK_AFTER = 20 * 60_000
 /** How often the warranties are looked at: they are of a day, not of a minute. */
 const WARRANTIES_EVERY = 60 * 60_000
+const DAY = 86_400_000
 
 /**
  * Warns people of what is to be done in shared spaces. What is in the personal one is
@@ -40,9 +42,13 @@ export class Notifier extends Worker {
   protected async doBatch(): Promise<boolean> {
     if (!this.push || !(await this.flags.isOn('serverNotifications'))) return false
     const now = this.clock()
-    const due = (await this.repository.due(now)).flatMap(({ dueAt, hasTime, timeZone, ...who }) => {
-      const at = alertTime(dueAt, hasTime, timeZone)
-      return at <= now && now.getTime() - at.getTime() < TOO_LATE ? [{ ...who, kind: 'due' as const, key: `due:${who.memoryId}:${at.toISOString()}` }] : []
+    const due = (await this.repository.due(now)).flatMap(({ dueAt, hasTime, repeat, timeZone, ...who }) => {
+      // Two days around, as in the search: a day without a time is not at the same moment for everyone.
+      const dates = repeat ? occurrences({ dueAt, hasTime }, repeat, new Date(now.getTime() - DAY), 4) : [dueAt]
+      return dates.flatMap((date) => {
+        const at = alertTime(date, hasTime, timeZone)
+        return at <= now && now.getTime() - at.getTime() < TOO_LATE ? [{ ...who, kind: 'due' as const, key: `due:${who.memoryId}:${at.toISOString()}` }] : []
+      })
     })
     const all = [...due, ...(await this.warranties(now))]
     if (all.length && (await this.repository.add(all, SEND, now))) this.jobs.notify()
