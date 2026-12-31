@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { contradictions, knownFacts } from '../../domain/fact.ts'
 import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory } from '../../domain/memory.ts'
 import type { Photo } from '../../domain/photo.ts'
 import { personalSpaceOf, type Role, type SpaceKind } from '../../domain/space.ts'
@@ -44,6 +45,24 @@ export const listQuery = z
     path: ['dateTo'],
     message: 'It has to be after dateFrom.',
   })
+
+const inOrder = (q: { dateFrom?: Date | undefined; dateTo?: Date | undefined }) => !q.dateFrom || !q.dateTo || q.dateFrom < q.dateTo
+
+export const searchFilter = z
+  .strictObject({
+    status: z.enum(['all', 'pending']).optional(),
+    dateFrom: date.optional().describe('As in `GET /memories`'),
+    dateTo: date.optional(),
+    person: detailFilter,
+    place: detailFilter,
+    item: detailFilter,
+  })
+  .refine(inOrder, { path: ['dateTo'], message: 'It has to be after dateFrom.' })
+  .optional()
+  .describe('To look only among some memories')
+
+export const factValue = words.min(1, 'Write the right value.').max(500)
+
 const task = z
   .strictObject({
     dueAt: date.nullable(),
@@ -160,6 +179,27 @@ export const memoryOutput = z.object({
     .object({ at: z.string(), hasTime: z.boolean() })
     .nullable()
     .describe('The date that the words mention, only to find the memory. It is not a to-do'),
+  facts: z
+    .array(
+      z.object({
+        id: z.string(),
+        kind: z.string().describe('Such as `purchase_date`. Others may be added'),
+        value: z.string(),
+        status: z
+          .enum(['extracted', 'inferred', 'confirmed'])
+          .describe('`extracted`: it is written there. `inferred`: it follows from it. Only `confirmed` is certain: a person said so'),
+        confidence: z.number().nullable().describe('From 0 to 1. null when nobody measured it'),
+        source: z.object({
+          type: z.enum(['text', 'photo', 'document', 'audio']),
+          id: z.string().nullable().describe('The one of the file. null for the words of the memory'),
+          page: z.number().nullable(),
+          quote: z.string().nullable().describe('The exact words that say it'),
+        }),
+      }),
+    )
+    .optional()
+    .describe('What was read in it, with where. Missing if there is nothing'),
+  conflicts: z.array(z.string()).optional().describe('Kinds of `facts` with several values when only one can be right: ask, never choose'),
   shared: z
     .object({
       spaceId: z.string(),
@@ -247,6 +287,17 @@ export async function presentPhoto(photo: Photo, urlOf: PhotoUrl): Promise<z.inf
   return url === null ? null : { id: photo.id, url }
 }
 
+function presentFacts({ facts }: Memory): Pick<z.infer<typeof memoryOutput>, 'facts' | 'conflicts'> {
+  const known = knownFacts(facts)
+  const conflicts = contradictions(known)
+  return {
+    ...(known.length && {
+      facts: known.map(({ id, kind, value, status, confidence, source }) => ({ id, kind, value, status: status as 'confirmed', confidence, source })),
+    }),
+    ...(conflicts.length && { conflicts }),
+  }
+}
+
 /** `userId`: who is going to see it. */
 export async function present(m: Memory, userId: string, urlOf: PhotoUrl): Promise<z.infer<typeof memoryOutput>> {
   const photos = await Promise.all(m.photos.map((photo) => presentPhoto(photo, urlOf)))
@@ -268,6 +319,7 @@ export async function present(m: Memory, userId: string, urlOf: PhotoUrl): Promi
     updatedAt: m.updatedAt.toISOString(),
     checklist: m.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt: completedAt?.toISOString() ?? null })),
     mentionedDate: m.mentionedDate && { at: m.mentionedDate.at.toISOString(), hasTime: m.mentionedDate.hasTime },
+    ...presentFacts(m),
     ...(m.spaceId !== personalSpaceOf(m.userId) && {
       shared: {
         spaceId: m.spaceId,

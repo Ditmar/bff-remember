@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { AppError } from '../domain/errors.ts'
+import { withoutText } from '../domain/fact.ts'
 import {
   createMemory,
   editMemory,
@@ -11,7 +12,7 @@ import {
   type MemoryInput,
 } from '../domain/memory.ts'
 import { type Action, type Audience, can, canWrite } from '../domain/permissions.ts'
-import type { Changed, Clock, MemoryFilter, MemoryRepository, Page, Place } from './ports.ts'
+import type { Changed, Clock, MemoryFilter, MemoryRepository, NewJob, Page, Place } from './ports.ts'
 import type { Entered, Spaces } from './spaces.ts'
 
 export class Memories {
@@ -25,21 +26,23 @@ export class Memories {
 
   /**
    * With an `id` made by the app, retrying after a network failure does not
-   * duplicate the memory: the one already saved is returned.
+   * duplicate the memory: the one already saved is returned. The same goes for
+   * the same message of a channel, whatever its `id`. The jobs are written with it.
    */
   async create(
     place: Entered,
     input: MemoryInput,
     id: string = randomUUID(),
+    jobs: NewJob[] = [],
   ): Promise<{ memory: Memory; isNew: boolean }> {
-    const existing = await this.savedBefore(place, id)
+    const existing = await this.savedBefore(place, id, input)
     if (existing) return { memory: existing, isNew: false }
 
     if (!canWrite(place.space)) throw forbidden('You can only read in this space.')
     if (input.audience) await this.checkAudience(place, input.audience)
     const memory = createMemory(id, place, input, this.clock())
-    if (!(await this.repository.create(memory))) {
-      const saved = await this.savedBefore(place, id)
+    if (!(await this.repository.create(memory, jobs))) {
+      const saved = await this.savedBefore(place, id, input)
       if (!saved) throw alreadyInUse()
       return { memory: saved, isNew: false }
     }
@@ -75,7 +78,7 @@ export class Memories {
     })
     if (!reindex) return edited
     this.notifyIndexer()
-    return { ...edited, indexed: false }
+    return { ...edited, facts: withoutText(edited.facts), revision: edited.revision + 1, indexed: false }
   }
 
   async setCompleted(userId: string, id: string, completed: boolean): Promise<Memory> {
@@ -121,10 +124,10 @@ export class Memories {
   }
 
   /** What an earlier try saved. The id of a memory that someone else wrote is taken. */
-  private async savedBefore({ userId }: Place, id: string): Promise<Memory | null> {
+  private async savedBefore({ userId }: Place, id: string, { source }: MemoryInput): Promise<Memory | null> {
     const memory = await this.repository.get(userId, id)
     if (memory && memory.userId !== userId) throw alreadyInUse()
-    return memory
+    return memory ?? (source?.id ? this.repository.findBySource(userId, source) : null)
   }
 
   private async save(

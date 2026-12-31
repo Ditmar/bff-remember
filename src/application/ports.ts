@@ -1,6 +1,7 @@
+import type { Fact, FactSource, NewFact } from '../domain/fact.ts'
 import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
-import type { Memory } from '../domain/memory.ts'
+import type { Memory, MemorySource } from '../domain/memory.ts'
 import type { Action } from '../domain/permissions.ts'
 import type { Photo } from '../domain/photo.ts'
 import type { Space } from '../domain/space.ts'
@@ -32,10 +33,53 @@ export interface MemoryFilter {
   item?: string | undefined
 }
 
+/** Which memories to look among. Together, all of them have to be met. */
+export type SearchFilter = Pick<MemoryFilter, 'dateFrom' | 'dateTo' | 'person' | 'place' | 'item'> & {
+  status?: MemoryFilter['status'] | undefined
+}
+
 /** Someone in one of their spaces. */
 export interface Place {
   userId: string
   spaceId: string
+}
+
+export interface NewJob {
+  kind: string
+  /** The same work has the same key, and is never there twice. */
+  key: string
+  /** Ids. Never the words of people. */
+  payload: Record<string, string | number | null>
+  /** For whom it works. */
+  userId: string | null
+  runAt: Date
+}
+
+export interface Job extends Omit<NewJob, 'runAt'> {
+  id: string
+  version: number
+  /** Counts this one. */
+  attempts: number
+}
+
+export interface JobQueue {
+  add(jobs: NewJob[]): Promise<void>
+  /** Nobody else takes them until `claimedUntil`. */
+  claim(kinds: string[], limit: number, now: Date, claimedUntil: Date): Promise<Job[]>
+  done(job: Job): Promise<void>
+  retryLater(job: Job, error: string, runAt: Date): Promise<void>
+  /** It is not tried again. */
+  fail(job: Job, error: string, now: Date): Promise<void>
+}
+
+export interface FactRepository {
+  /**
+   * Puts these in the place of those read before in the same source and not yet
+   * confirmed. False, without writing, if the memory changed since `revision`.
+   */
+  replaceRead(memoryId: string, revision: number, source: Pick<FactSource, 'type' | 'id'>, facts: NewFact[]): Promise<boolean>
+  /** `value`: the right one, if it was wrong. False if it isn't there or the person can't edit the memory. */
+  resolve(userId: string, memoryId: string, id: string, status: Fact['status'] & ('confirmed' | 'rejected'), value?: string): Promise<boolean>
 }
 
 /** What changes in a memory, besides its own columns. */
@@ -64,29 +108,31 @@ export interface SpaceRepository {
  * memory and do that with it: having been able to a moment ago is not enough.
  */
 export interface MemoryRepository {
-  /** Returns false, without writing, if the id already exists or its author can't save in the space. */
-  create(memory: Memory): Promise<boolean>
+  /** Returns false, without writing, if the id already exists or its author can't save in the space. The jobs are written with it. */
+  create(memory: Memory, jobs?: NewJob[]): Promise<boolean>
   get(userId: string, id: string): Promise<Memory | null>
+  /** The one that the person already saved from that message. */
+  findBySource(userId: string, source: MemorySource): Promise<Memory | null>
   list(place: Place, filter: MemoryFilter): Promise<Page<Memory>>
   /**
    * Saves only if nobody changed it since `readAt` (its `updatedAt` when read);
-   * otherwise returns false.
+   * otherwise returns false. The jobs are written with it.
    */
-  save(userId: string, memory: Memory, readAt: Date, changed: Changed): Promise<boolean>
+  save(userId: string, memory: Memory, readAt: Date, changed: Changed, jobs?: NewJob[]): Promise<boolean>
   /** Atomic. Does nothing if the item isn't there or is already so; otherwise the memory counts as changed. */
   setItemCompleted(userId: string, id: string, itemId: string, completed: boolean, now: Date): Promise<void>
   delete(userId: string, id: string): Promise<boolean>
   /** Best match first. */
   searchByMeaning(
     place: Place,
-    query: { vector: number[]; model: string; minSimilarity: number; minShareOfBest: number; limit: number },
+    query: { vector: number[]; model: string; minSimilarity: number; minShareOfBest: number; limit: number; filter?: SearchFilter },
   ): Promise<Memory[]>
   /**
    * Best match first. `also` says which memories count without having every word
    * of the question: those that can't be found by meaning yet, or, when nothing
    * can, those that have the most words.
    */
-  searchByKeywords(place: Place, query: string, options: { also: 'notIndexed' | 'closest'; limit: number }): Promise<Memory[]>
+  searchByKeywords(place: Place, query: string, options: { also: 'notIndexed' | 'closest'; limit: number; filter?: SearchFilter }): Promise<Memory[]>
 }
 
 export interface IndexJob {

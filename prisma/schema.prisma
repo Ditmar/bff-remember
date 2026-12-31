@@ -20,6 +20,8 @@ model User {
   memberships     Membership[]
   createdSpaces   Space[]
   sentInvitations Invitation[]
+  resolvedFacts   MemoryFact[]
+  jobs            Job[]
 
   @@map("users")
 }
@@ -136,6 +138,10 @@ model Memory {
   visibility       String    @default("space")
   /// From then on, only who wrote it sees it.
   sharedUntil      DateTime? @map("shared_until") @db.Timestamptz(3)
+  /// app, or the channel it came by.
+  source           String    @default("app")
+  /// The one of the message in that channel. The same message never makes two memories.
+  sourceId         String?   @map("source_id")
   /// ISO 639 code, such as "es". Null for memories saved before the app sent it.
   language         String?
   createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
@@ -153,7 +159,9 @@ model Memory {
   photos         Photo[]
   checklist      ChecklistItem[]
   shares         MemoryShare[]
+  facts          MemoryFact[]
 
+  @@unique([userId, source, sourceId])
   @@index([userId, createdAt, id])
   @@index([spaceId, createdAt, id])
   @@index([embeddingModel, nextIndexAt])
@@ -208,4 +216,55 @@ model PhotoDeletion {
 
   @@index([nextAttemptAt])
   @@map("photo_deletions")
+}
+
+/// What was read in a memory, or in its files, with where. See src/domain/fact.ts.
+model MemoryFact {
+  id         String    @id @db.Uuid
+  memoryId   String    @map("memory_id") @db.Uuid
+  kind       String
+  value      String
+  /// extracted, inferred, confirmed or rejected.
+  status     String
+  confidence Float?    @db.Real
+  /// text, photo, document or audio.
+  source     String
+  sourceId   String?   @map("source_id") @db.Uuid
+  page       Int?
+  quote      String?
+  extractor  String
+  /// The one of the memory when it was read.
+  revision   Int
+  resolvedBy String?   @map("resolved_by") @db.Uuid
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(3)
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+  memory     Memory    @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  resolver   User?     @relation(fields: [resolvedBy], references: [id], onDelete: SetNull)
+
+  @@index([memoryId])
+  @@map("memory_facts")
+}
+
+/// Work for later. It has ids, never the words of people.
+model Job {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind      String
+  /// The same work is never there twice.
+  key       String
+  payload   Json
+  /// For whom it works. It goes with the account.
+  userId    String?   @map("user_id") @db.Uuid
+  /// Grows when it is asked for again.
+  version   Int       @default(1)
+  attempts  Int       @default(0)
+  runAt     DateTime  @map("run_at") @db.Timestamptz(3)
+  /// Set when it will not be tried again.
+  failedAt  DateTime? @map("failed_at") @db.Timestamptz(3)
+  error     String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, key])
+  @@index([runAt])
+  @@map("jobs")
 }

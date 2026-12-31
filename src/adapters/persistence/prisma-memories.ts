@@ -1,10 +1,12 @@
-import type { Changed, Clock, IndexJob, IndexQueue, MemoryFilter, MemoryRepository, Page, Place } from '../../application/ports.ts'
+import type { Changed, Clock, IndexJob, IndexQueue, MemoryFilter, MemoryRepository, NewJob, Page, Place, SearchFilter } from '../../application/ports.ts'
 import { AppError } from '../../domain/errors.ts'
 import { FALLBACK_CONFIGURATION, type Language, textSearchConfigurations } from '../../domain/language.ts'
-import { indexableContent, type Memory } from '../../domain/memory.ts'
+import { indexableContent, type Memory, type MemorySource } from '../../domain/memory.ts'
 import type { Visibility } from '../../domain/permissions.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
 import { allows, canSaveIn, isVisible, visibleTo } from './access.ts'
+import { factOf } from './prisma-facts.ts'
+import { insertJobs } from './prisma-jobs.ts'
 import { photoOf } from './prisma-photos.ts'
 import type { PrismaClient } from './prisma.ts'
 
@@ -12,6 +14,7 @@ const whole = {
   photos: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   checklist: { orderBy: { position: 'asc' } },
   shares: { select: { userId: true }, orderBy: { userId: 'asc' } },
+  facts: { orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] },
 } satisfies Prisma.MemoryInclude
 type Row = Prisma.MemoryGetPayload<{ include: typeof whole }>
 
@@ -36,27 +39,35 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     private readonly clock: Clock = () => new Date(),
   ) {}
 
-  async create(m: Memory): Promise<boolean> {
+  async create(m: Memory, jobs: NewJob[] = []): Promise<boolean> {
     // One statement: the memory is never there without its list. If it was already there, nothing changes.
     const c = columns(m)
     const created = await this.db.$queryRaw<{ id: string }[]>`
       WITH saved AS (
         INSERT INTO memories (id, user_id, space_id, text, person, place, item, is_task, due_at, due_has_time, completed_at,
-          mentioned_at, mentioned_has_time, language, visibility, shared_until, created_at, updated_at, next_index_at)
+          mentioned_at, mentioned_has_time, language, visibility, shared_until, source, source_id, created_at, updated_at, next_index_at)
         SELECT ${m.id}::uuid, ${m.userId}::uuid, ${m.spaceId}::uuid, ${c.text}, ${c.person}, ${c.place}, ${c.item}, ${c.isTask}::boolean,
           ${c.dueAt}::timestamptz, ${c.dueHasTime}::boolean, ${c.completedAt}::timestamptz,
           ${c.mentionedAt}::timestamptz, ${c.mentionedHasTime}::boolean, ${c.language},
-          ${c.visibility}, ${c.sharedUntil}::timestamptz, ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
+          ${c.visibility}, ${c.sharedUntil}::timestamptz, ${m.source.type}, ${m.source.id}, ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
         WHERE ${canSaveIn(m.spaceId, m.userId)}
         ON CONFLICT DO NOTHING
         RETURNING id
-      ), items AS (${insertItems(m)}), shares AS (${insertShares(m)})
+      ), items AS (${insertItems(m)}), shares AS (${insertShares(m)})${withJobs(jobs)}
       SELECT id FROM saved`
     return created.length === 1
   }
 
   async get(userId: string, id: string): Promise<Memory | null> {
     const row = await this.db.memory.findFirst({ where: { id, ...visibleTo(userId, this.clock()) }, include: whole })
+    return row && this.toDomain(row)
+  }
+
+  async findBySource(userId: string, { type, id }: MemorySource): Promise<Memory | null> {
+    const row = await this.db.memory.findFirst({
+      where: { userId, source: type, sourceId: id, ...visibleTo(userId, this.clock()) },
+      include: whole,
+    })
     return row && this.toDomain(row)
   }
 
@@ -129,7 +140,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     }
   }
 
-  async save(userId: string, m: Memory, readAt: Date, changed: Changed): Promise<boolean> {
+  async save(userId: string, m: Memory, readAt: Date, changed: Changed, jobs: NewJob[] = []): Promise<boolean> {
     // One statement, for the memory with its list and its people. They are replaced only if the memory was saved.
     const c = columns(m)
     const reindex = changed.content
@@ -144,6 +155,12 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
         ON CONFLICT (memory_id, id) DO UPDATE
         SET text = excluded.text, position = excluded.position, completed_at = excluded.completed_at
       )`
+      : Prisma.empty
+    // What was read in the old words no longer counts, unless someone confirmed it.
+    const facts = changed.content
+      ? Prisma.sql`, forgotten AS (
+          DELETE FROM memory_facts WHERE memory_id IN (SELECT id FROM saved) AND source = 'text' AND status IN ('extracted', 'inferred')
+        )`
       : Prisma.empty
     const audience = changed.audience
       ? Prisma.sql`, unshared AS (
@@ -162,7 +179,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
           updated_at = ${c.updatedAt}::timestamptz${reindex}
         WHERE m.id = ${m.id}::uuid AND m.updated_at = ${readAt}::timestamptz AND ${allows(changed.action, userId, this.clock())}
         RETURNING id
-      )${checklist}${audience}
+      )${checklist}${audience}${facts}${withJobs(jobs)}
       SELECT id FROM saved`
     return saved.length === 1
   }
@@ -193,14 +210,14 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
 
   async searchByMeaning(
     { userId, spaceId }: Place,
-    { vector, model, minSimilarity, minShareOfBest, limit }: Parameters<MemoryRepository['searchByMeaning']>[1],
+    { vector, model, minSimilarity, minShareOfBest, limit, filter }: Parameters<MemoryRepository['searchByMeaning']>[1],
   ): Promise<Memory[]> {
     const v = JSON.stringify(vector)
     const ranked = await this.db.$queryRaw<{ id: string }[]>`
       WITH compared AS (
         SELECT m.id, m.created_at, 1 - (m.embedding <=> ${v}::vector) AS similarity
         FROM memories m
-        WHERE m.space_id = ${spaceId}::uuid AND ${isVisible(userId, this.clock())} AND m.embedding_model = ${model}
+        WHERE m.space_id = ${spaceId}::uuid AND ${isVisible(userId, this.clock())} AND m.embedding_model = ${model}${matching(filter)}
       )
       SELECT id FROM compared
       WHERE similarity >= ${minSimilarity}::float8
@@ -213,7 +230,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   async searchByKeywords(
     { userId, spaceId }: Place,
     query: string,
-    { also, limit }: Parameters<MemoryRepository['searchByKeywords']>[2],
+    { also, limit, filter }: Parameters<MemoryRepository['searchByKeywords']>[2],
   ): Promise<Memory[]> {
     // Each memory, and the question, are read in the language of that memory, so
     // that both have the same stems and neither counts the common words.
@@ -225,7 +242,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
         SELECT m.id, m.created_at, m.embedding_model IS NOT DISTINCT FROM ${this.model} AS indexed,
           ${configuration} AS configuration, concat_ws(' ', m.text, m.person, m.place, m.item) AS content
         FROM memories m
-        WHERE m.space_id = ${spaceId}::uuid AND ${isVisible(userId, this.clock())}
+        WHERE m.space_id = ${spaceId}::uuid AND ${isVisible(userId, this.clock())}${matching(filter)}
       ), matches AS (
         SELECT mine.id, mine.created_at, mine.indexed, cardinality(d.words) AS asked,
           (SELECT count(*) FROM unnest(d.words) AS word WHERE word = ANY (tsvector_to_array(d.doc))) AS matched,
@@ -310,6 +327,9 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       language: r.language,
       photos: r.photos.map(photoOf),
       checklist: r.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt })),
+      facts: r.facts.map(factOf),
+      source: { type: r.source, id: r.sourceId },
+      revision: r.revision,
       indexed: r.embeddingModel === this.model,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
@@ -346,6 +366,23 @@ function insertItems({ checklist }: Memory): Prisma.Sql {
     FROM saved, jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
       AS i(id uuid, text text, position int, completed_at timestamptz)`
 }
+
+/** The same as in `list`, over `m`. */
+function matching({ status, dateFrom, dateTo, person, place, item }: SearchFilter = {}): Prisma.Sql {
+  const conditions: Prisma.Sql[] = []
+  if (status === 'pending') conditions.push(Prisma.sql`m.is_task AND m.completed_at IS NULL`)
+  const date = Prisma.sql`coalesce(CASE WHEN m.is_task THEN m.due_at END, CASE WHEN m.due_at IS NULL THEN m.mentioned_at END)`
+  if (dateFrom) conditions.push(Prisma.sql`${date} >= ${dateFrom}::timestamptz`)
+  if (dateTo) conditions.push(Prisma.sql`${date} < ${dateTo}::timestamptz`)
+  if (person) conditions.push(Prisma.sql`lower(m.person) = lower(${person})`)
+  if (place) conditions.push(Prisma.sql`lower(m.place) = lower(${place})`)
+  if (item) conditions.push(Prisma.sql`lower(m.item) = lower(${item})`)
+  return conditions.length ? Prisma.sql` AND ${Prisma.join(conditions, ' AND ')}` : Prisma.empty
+}
+
+/** Nothing is asked for later if the memory was not saved. */
+const withJobs = (jobs: NewJob[]): Prisma.Sql =>
+  jobs.length ? Prisma.sql`, asked AS (${insertJobs(jobs, Prisma.sql`WHERE EXISTS (SELECT 1 FROM saved)`)})` : Prisma.empty
 
 /** The people a memory is shared with, written in the same statement, as `saved`. */
 function insertShares({ spaceId, audience }: Memory): Prisma.Sql {

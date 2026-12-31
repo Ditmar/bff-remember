@@ -6,6 +6,7 @@ import swaggerUi from '@fastify/swagger-ui'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import type { Auth } from '../../application/auth.ts'
+import type { Facts } from '../../application/facts.ts'
 import type { Flags } from '../../application/flags.ts'
 import type { Memories } from '../../application/memories.ts'
 import type { Photos } from '../../application/photos.ts'
@@ -21,6 +22,7 @@ import { spaceRoutes } from './space-routes.ts'
 
 export interface Services {
   auth: Auth
+  facts: Facts
   identity: IdentityProvider
   flags: Flags
   memories: Memories

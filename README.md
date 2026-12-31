@@ -41,6 +41,7 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `DELETE /v1/auth/sessions/current` | Sign out |
 | `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
+| `POST /v1/memories/:id/facts/:factId/confirm` · `/reject` | Say whether something read in a memory is right |
 | `GET /v1/spaces` | The spaces of the person: the personal one, households and organizations |
 | `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `dateFrom` and `dateTo` for everything of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
@@ -72,6 +73,23 @@ Each memory is in one space: the personal one of someone, a household or an orga
 - Sharing needs a verified email. The database checks it.
 - A space without members is deleted, with its memories.
 - A server from before spaces works with the migrated database. To undo the migration anyway, see `prisma/rollback`.
+
+## Facts and jobs
+
+The words of a memory are what the person said, and nothing changes them. What someone reads in them, or in a photo or a document, is a fact (`src/domain/fact.ts`), with where it was read, how sure it is and its status: `extracted` and `inferred` are proposals, and only a person makes one `confirmed` or `rejected`. Reading again replaces the proposals of that source and never what a person decided; what was read in words that have changed is refused. `conflicts` names the kinds with several values when only one can be right.
+
+Work for later goes in the `jobs` table, written in the same statement as what causes it (`Memories.create(…, jobs)`). To add a kind, give it a handler with `jobs.on(kind, handler)` in `composition.ts`:
+
+- It can run more than once, so twice has to be the same as once.
+- If it works for a person (`userId`), it checks again what they can do when it runs, with `memories.getTo`.
+- Its payload has ids, never words of people. Only the type of an error is kept.
+- It is tried 8 times, each later than the one before. Then `failed_at` is set and it stays in the table; asking for the same `key` again starts it over.
+
+Indexing keeps its own queue in the columns of `memories`, because its work is the memory itself.
+
+### Changing the search model
+
+Each vector has the name of its model, and only those of the model in use are compared. So, to change it: measure the new one with `evaluation/search` and set its `VOYAGE_MIN_SIMILARITY`; then change `VOYAGE_MODEL` and restart. Everything is indexed again by itself; meanwhile, what is not ready is found by its words. Going back is the same, and indexes everything again. A model with a size other than 1024 needs a migration of the column first.
 
 ## Architecture
 

@@ -18,3 +18,4 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 await app.server.listen({ port: config.PORT, host: '0.0.0.0' })
 app.indexer.start()
 app.cleaner.start()
+app.jobs.start()
