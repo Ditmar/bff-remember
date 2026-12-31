@@ -376,7 +376,19 @@ export interface PhotoRepository {
 }
 
 /** The same as with photos. The jobs are written with it, and then it is waiting to be read. */
+export interface FileMatch {
+  memoryId: string
+  fileId: string
+  kind: 'photo' | 'document' | 'audio'
+  name: string | null
+  page: number | null
+  /** The part of the page that has the words. */
+  quote: string
+}
+
 export interface DocumentRepository {
+  /** The pages with at least half of the words, the best first. Only those of memories that the person can see there. */
+  search(place: Place, query: string, limit: number): Promise<FileMatch[]>
   find(userId: string, id: string): Promise<{ document: Document; isVisible: boolean } | null>
   count(userId: string, memoryId: string): Promise<number | null>
   add(userId: string, document: Document, max: number, jobs: NewJob[]): Promise<'added' | 'taken' | 'full' | 'missing'>

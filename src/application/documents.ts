@@ -6,7 +6,7 @@ import type { Flags } from './flags.ts'
 import { errorType } from './intents.ts'
 import type { Memories } from './memories.ts'
 import {
-  type Clock, type DocumentRepository, type FileInspector, FileProblem, type Logger, type PhotoDeletionQueue, type PhotoStorage,
+  type Clock, type DocumentRepository, type FileInspector, type FileMatch, FileProblem, type Logger, type PhotoDeletionQueue, type PhotoStorage, type Place,
 } from './ports.ts'
 
 /** The PDF and audio of memories. They are looked at before keeping them, and read later. */
@@ -78,6 +78,11 @@ export class Documents {
     await this.memories.getTo('edit', userId, memoryId)
     if (!(await this.repository.delete(userId, memoryId, id))) throw new AppError('not_found', "We couldn't find that document.")
     this.notify()
+  }
+
+  /** Inside those that were already read. */
+  search(place: Place, query: string, limit: number): Promise<FileMatch[]> {
+    return this.repository.search(place, query, limit)
   }
 
   /** What is written or said in a document or a photo of a memory that the person can see. */

@@ -286,6 +286,14 @@ Each memory takes up to 4 photos of up to 5 MB. The API checks that the bytes ar
 
 Deleting a photo, a memory or the account deletes its files in the background: the database keeps a list, so a file is not lost if the bucket is down; it is tried again later.
 
+## Tools and MCP
+
+What an AI can do is a catalogue in `src/application/tools`: it uses the same services as the API and knows neither MCP nor any AI. `Toolbox.call(principal, name, args)` is the only way in. Each time it enters the space again, so whoever left stops seeing at once, and refuses the arguments that the tool doesn't declare. Who asks and in which space come from the session, never from the arguments. A tool is written once and appears everywhere.
+
+`src/adapters/mcp` only translates the catalogue to the Model Context Protocol, in `/v1/mcp` (with `?spaceId=` for a household or an organization), while the `mcp` flag is on. It needs the access token of a person, keeps nothing between requests and is private: opening it to others needs its own sign-in.
+
+A test fails if `src/domain` or `src/application` import anything but `zod` and Node.
+
 ## Search
 
 Each search combines meaning (vectors) with keywords. Vectors are computed in the background, so saving never waits, and keywords still work if the provider is down.

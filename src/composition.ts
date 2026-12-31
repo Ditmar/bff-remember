@@ -13,6 +13,7 @@ import { ExpoPush } from './adapters/push/expo.ts'
 import { LibPhoneNumbers } from './adapters/phones/libphonenumber.ts'
 import { S3PhotoStorage } from './adapters/storage/s3.ts'
 import { createServer } from './adapters/http/server.ts'
+import { mcpRoutes } from './adapters/mcp/routes.ts'
 import { PrismaAiCalls } from './adapters/persistence/prisma-ai-calls.ts'
 import { PrismaCompanies } from './adapters/persistence/prisma-companies.ts'
 import { PrismaCustomers } from './adapters/persistence/prisma-customers.ts'
@@ -55,6 +56,8 @@ import { READ_MEMORY, Reader } from './application/reader.ts'
 import { Search } from './application/search.ts'
 import { Spaces } from './application/spaces.ts'
 import { Things } from './application/things.ts'
+import { readTools } from './application/tools/read-tools.ts'
+import { Toolbox } from './application/tools/toolbox.ts'
 import { Suggester } from './application/suggestions.ts'
 import type { Config } from './config.ts'
 
@@ -75,6 +78,7 @@ export interface Overrides {
 
 export interface Application {
   server: FastifyInstance
+  toolbox: Toolbox
   indexer: Indexer
   flags: Flags
   cleaner: PhotoCleaner
@@ -125,7 +129,7 @@ export async function compose(
   const customers = new Customers(companies, customerRepository, companyRepository, spaces, phones, clock)
   const memories: Memories = new Memories(repository, spaces, notify, clock, reader.plan, customers.check)
   jobs.on(READ_MEMORY, reader.read)
-  const documentRepository = new PrismaDocuments(db, clock)
+  const documentRepository = new PrismaDocuments(db, clock, defaultLanguage)
   const inspector = new WorkerInspector()
   const fileReader = new FileReader(
     flags, () => memories, documentRepository, factRepository, photoStorage, inspector, reader, ai, notify, clock,
@@ -141,6 +145,14 @@ export async function compose(
   jobs.on(CHECK, notifier.check)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, flags, logger, clock)
 
+  const members = new Members(spaces, new PrismaMembers(db), flags, notify, clock)
+  const search = new Search(repository, embeddings, logger)
+  const documents = new Documents(
+    documentRepository, memories, photoRepository, photoStorage, inspector, fileReader, flags, limits, logger, notify, clock,
+  )
+  // A new tool is written once and added here: the agent and MCP offer it.
+  const toolbox = new Toolbox(readTools({ memories, search, documents, members }), spaces, logger)
+
   const server = await createServer(
     {
       auth,
@@ -150,19 +162,17 @@ export async function compose(
       devices: new Devices(notifications, clock),
       facts,
       loans: new Loans(loanRepository),
-      members: new Members(spaces, new PrismaMembers(db), flags, notify, clock),
+      members,
       things,
       identity: auth,
       flags,
       photos: new Photos(photoRepository, memories, photoRepository, photoStorage, flags, logger, notify, clock, fileReader.plan),
-      documents: new Documents(
-        documentRepository, memories, photoRepository, photoStorage, inspector, fileReader, flags, limits, logger, notify, clock,
-      ),
+      documents,
       fileReader,
       memories,
       suggester: new Suggester(flags, intents, phones, logger),
       spaces,
-      search: new Search(repository, embeddings, logger),
+      search,
       checkHealth: async () => {
         await db.$queryRaw`SELECT 1`
       },
@@ -175,8 +185,10 @@ export async function compose(
       docs: config.APP_ENV === 'development',
     },
   )
+  await server.register(mcpRoutes({ toolbox, identity: auth, flags }), { prefix: '/v1' })
   return {
     server,
+    toolbox,
     indexer,
     flags,
     cleaner,

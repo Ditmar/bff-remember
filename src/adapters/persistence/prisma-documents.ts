@@ -1,7 +1,9 @@
-import type { Clock, DocumentRepository, NewJob, ReadingRepository } from '../../application/ports.ts'
+import type { Clock, DocumentRepository, FileMatch, NewJob, Place, ReadingRepository } from '../../application/ports.ts'
 import type { Document, DocumentType, Page, Reading, ReadingProblem } from '../../domain/document.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
-import { allows, visibleTo } from './access.ts'
+import type { Language } from '../../domain/language.ts'
+import { allows, isVisible, visibleTo } from './access.ts'
+import { configurationOf } from './prisma-memories.ts'
 import { insertJobs } from './prisma-jobs.ts'
 import type { PrismaClient } from './prisma.ts'
 
@@ -9,11 +11,44 @@ export class PrismaDocuments implements DocumentRepository, ReadingRepository {
   constructor(
     private readonly db: PrismaClient,
     private readonly clock: Clock = () => new Date(),
+    /** For memories saved without a language. */
+    private readonly defaultLanguage: Language = 'es',
   ) {}
 
   async find(userId: string, id: string): Promise<{ document: Document; isVisible: boolean } | null> {
     const row = await this.db.document.findUnique({ where: { id } })
     return row && { document: documentOf(row), isVisible: (await this.count(userId, row.memoryId)) !== null }
+  }
+
+  async search({ userId, spaceId }: Place, query: string, limit: number): Promise<FileMatch[]> {
+    // Each page and the question are read in the language of the memory, as in `searchByKeywords`.
+    return this.db.$queryRaw<FileMatch[]>`
+      WITH pages AS (
+        SELECT m.id AS memory_id, r.file_id, m.created_at, d.name, d.content_type, (p.value ->> 'page')::int AS page, p.value ->> 'text' AS text,
+          ${configurationOf(Prisma.sql`m.language`, this.defaultLanguage)} AS configuration
+        FROM memories m
+        JOIN file_readings r ON r.memory_id = m.id AND r.text IS NOT NULL
+        LEFT JOIN documents d ON d.id = r.file_id
+        CROSS JOIN LATERAL jsonb_array_elements(r.text) AS p
+        WHERE m.space_id = ${spaceId}::uuid AND ${isVisible(userId, this.clock())}
+      ), matches AS (
+        SELECT pages.*, q.any_word, cardinality(q.words) AS asked, ts_rank(q.doc, q.any_word) AS rank,
+          (SELECT count(*) FROM unnest(q.words) AS word WHERE word = ANY (tsvector_to_array(q.doc))) AS matched
+        FROM pages
+        CROSS JOIN LATERAL (
+          SELECT to_tsvector(pages.configuration, pages.text) AS doc,
+            tsvector_to_array(to_tsvector(pages.configuration, ${query})) AS words,
+            replace(plainto_tsquery(pages.configuration, ${query})::text, '&', '|')::tsquery AS any_word
+        ) q
+      ), chosen AS (
+        SELECT * FROM matches WHERE matched > 0 AND matched * 2 >= asked
+        ORDER BY matched DESC, rank DESC, created_at DESC, file_id, page LIMIT ${limit}::int
+      )
+      SELECT memory_id AS "memoryId", file_id AS "fileId", name, page,
+        CASE WHEN content_type IS NULL THEN 'photo' WHEN content_type LIKE 'audio/%' THEN 'audio' ELSE 'document' END AS kind,
+        -- It would leave out what looks like a tag, and the quote has to be exact.
+        replace(ts_headline(configuration, replace(text, '<', U&'\\E000'), any_word, 'StartSel="", StopSel="", MinWords=25, MaxWords=70, ShortWord=0'), U&'\\E000', '<') AS quote
+      FROM chosen ORDER BY matched DESC, rank DESC, created_at DESC, file_id, page`
   }
 
   async count(userId: string, memoryId: string): Promise<number | null> {

@@ -24,7 +24,7 @@ const MOST_THINGS = 1_000
 type Row = Prisma.MemoryGetPayload<{ include: typeof whole }>
 
 /** The text search configuration of the language of `memory`, a code that may be null. */
-function configurationOf(memory: Prisma.Sql, defaultLanguage: Language): Prisma.Sql {
+export function configurationOf(memory: Prisma.Sql, defaultLanguage: Language): Prisma.Sql {
   const cases = textSearchConfigurations().map(([code, name]) => Prisma.sql`WHEN ${code} THEN ${name}`)
   return Prisma.sql`(CASE COALESCE(${memory}, ${defaultLanguage}) ${Prisma.join(cases, ' ')} ELSE ${FALLBACK_CONFIGURATION} END)::regconfig`
 }

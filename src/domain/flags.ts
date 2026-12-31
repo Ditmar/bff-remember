@@ -58,6 +58,11 @@ export const flagDefinitions = {
     description:
       'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it, also in its photos and documents. The text and the files are then sent to that AI. It is a proposal until a person confirms it.',
   },
+  mcp: {
+    enabled: false,
+    sentToApp: false,
+    description: 'An AI can use the tools of Recuerda through MCP, in /v1/mcp, with the session of a person. It is private: only for the agents of Recuerda and to try them.',
+  },
 } as const satisfies Record<string, FlagDefinition>
 
 export type Flag = keyof typeof flagDefinitions
