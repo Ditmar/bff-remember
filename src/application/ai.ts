@@ -13,9 +13,18 @@ export class AiError extends Error {
     /** The same request can work later. */
     readonly canRetry: boolean,
     readonly usage: AiUsage | null = null,
+    /** What it asked to wait for, in milliseconds. */
+    readonly waitMs: number | null = null,
   ) {
     super(message)
   }
+}
+
+/** Of the headers of an answer that says that there are too many. */
+export function waitOf(headers: { get(name: string): string | null } | undefined): number | null {
+  const [ms, seconds] = [headers?.get('retry-after-ms'), headers?.get('retry-after')].map((value) => (value ? Number(value) : NaN))
+  const wait = Number.isFinite(ms) ? ms! : seconds! * 1000
+  return Number.isFinite(wait) && wait >= 0 ? wait : null
 }
 
 export class NoBudget extends AiError {

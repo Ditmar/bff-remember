@@ -62,14 +62,14 @@ const dialects: Record<string, Dialect> = {
 let server: Server
 let url: string
 let bodies: any[] = []
-let answer: () => { status?: number; body?: object; delay?: number }
+let answer: () => { status?: number; body?: object; delay?: number; headers?: Record<string, string> }
 beforeAll(async () => {
   server = createServer((req, res) => {
     let text = ''
     req.on('data', (chunk) => (text += chunk)).on('end', () => {
       bodies.push(JSON.parse(text))
-      const { status = 200, body = {}, delay = 0 } = answer()
-      setTimeout(() => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body)), delay)
+      const { status = 200, body = {}, delay = 0, headers } = answer()
+      setTimeout(() => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body)), delay)
     })
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -116,6 +116,15 @@ describe.each(Object.entries(dialects))('any AI: %s', (_, { make, says, heard })
     expect(error).toMatchObject({ name: 'AiError', canRetry, usage: { inputTokens: 0, outputTokens: 0 } })
     expect(String((error as Error).stack)).not.toContain('secreta')
     expect(bodies).toHaveLength(1)
+  })
+
+  test('tells how long the service asks to wait', async () => {
+    const waits = []
+    for (const headers of [{ 'retry-after': '2' }, { 'retry-after-ms': '150', 'retry-after': '1' }, { 'retry-after': 'Wed, 21 Oct 2026' }, {}] as Record<string, string>[]) {
+      answer = () => ({ status: 429, headers })
+      waits.push(((await make(url).reply(request).catch((error: AiError) => error)) as AiError).waitMs)
+    }
+    expect(waits).toEqual([2_000, 150, null, null])
   })
 
   test('cut short, or without an answer, it is an error that was paid for', async () => {

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
-import type { AssistantLanguage } from '../../domain/assistant/route.ts'
+import { setTimeout } from 'node:timers/promises'
+import { asksSomething, type AssistantLanguage } from '../../domain/assistant/route.ts'
 import { claimsToHaveWritten, words } from '../../domain/assistant/words.ts'
 import { type Ai, AiError } from '../ai.ts'
 import { errorType } from '../intents.ts'
@@ -53,8 +54,14 @@ export interface Outcome {
 
 const MOST_OUTPUT = 900
 const PER_CALL = 30_000
-/** Many failures in a row: it doesn't know how to use them. */
+/** Someone is waiting for the answer: beyond this it is better to say that it can't be done now. */
+const MOST_WAIT = 8_000
+const USUAL_WAIT = 300
+/** Many times in a row in which everything failed: it doesn't know how to use them. */
 const MOST_FAILURES = 4
+/** For one message. More than these is almost always that it didn't understand which one. */
+const MOST_WRITES = 3
+const TOO_MANY: ToolResult = { error: { code: 'too_many', message: `Nothing was done: one message can't change more than ${MOST_WRITES} things. Ask the person which ones.` } }
 
 /** Answers a message with an AI and the tools, within its limits. It does not throw, so that what was written is always known. */
 export class Agent {
@@ -116,17 +123,22 @@ export class Agent {
 
       // Those that look, at once. Those that write, one by one, in their order.
       const results = new Map<AiToolCall, ToolResult>()
+      const writes = reply.calls.filter(({ name }) => writers.has(name))
+      const areTooMany = outcome.written.length + writes.length > MOST_WRITES
       const use = async (call: AiToolCall) => void results.set(call, await this.use(task, call, writers.has(call.name)))
       await Promise.all(reply.calls.filter(({ name }) => !writers.has(name)).map(use))
-      for (const call of reply.calls.filter(({ name }) => writers.has(name))) await use(call)
+      for (const call of writes) {
+        if (areTooMany) results.set(call, TOO_MANY)
+        else await use(call)
+      }
 
       for (const call of reply.calls) {
         const { output, error } = results.get(call)!
         outcome.toolCalls.push(call.name)
-        failures = error ? failures + 1 : 0
         if (output) this.note(call.name, writers.has(call.name), output, outcome)
         messages.push({ role: 'tool', callId: call.id, text: compact(error ? { error } : output), isError: error !== undefined })
       }
+      failures = [...results.values()].every(({ error }) => error) ? failures + 1 : 0
       if (failures >= MOST_FAILURES) return 'loop'
     }
     return 'steps'
@@ -144,6 +156,9 @@ export class Agent {
       } catch (error) {
         if (error instanceof AiError) pay(error.usage)
         if (!(error instanceof AiError) || !error.canRetry || attempt === 2) throw error
+        const wait = error.waitMs ?? USUAL_WAIT
+        if (wait > Math.min(MOST_WAIT, timeoutMs)) throw error
+        await setTimeout(wait)
       }
     }
   }
@@ -167,29 +182,34 @@ export class Agent {
   }
 
   /** The answer, or what is wrong with it. */
-  private check(text: string, { language }: Task, { written, seen }: Outcome): Answer | string {
+  private check(text: string, { language, text: asked }: Task, { written, seen, toolCalls }: Outcome): Answer | string {
     const answer = read(text)
     if (!answer) return 'Answer again, with the JSON that was asked for.'
     const isDone = written.some(({ status }) => status === 'done')
     if (!isDone && claimsToHaveWritten(answer.text, language)) return 'No tool answered that it was done, so nothing is saved or scheduled yet. Do it with a tool, or answer without saying that it was.'
     if (answer.kind === 'done' && !written.length) return 'Nothing was written. Do it with a tool, or answer with another kind.'
+    if (answer.kind === 'answer' && !toolCalls.length && asksSomething(asked)) return 'You have not looked for it. Use the tools, and answer only with what they give you.'
     if (answer.kind === 'answer' && !answer.sources.some((id) => seen.has(id)) && seen.size) return 'Say in `sources` the memoryId of the memories that it comes from. If none of them answers, the kind is not_found.'
-    return { ...answer, sources: [...new Set(answer.sources)].filter((id) => seen.has(id)) }
+    return { ...answer, kind: kindOf(answer), sources: [...new Set(answer.sources)].filter((id) => seen.has(id)) }
   }
 
   /** What it insists on, without what is not true. */
-  private finalAnswer(text: string, { language }: Task, { written, seen }: Outcome): Answer | Stop {
+  private finalAnswer(text: string, { language, text: asked }: Task, { written, seen, toolCalls }: Outcome): Answer | Stop {
     const answer = read(text)
     if (!answer) return 'answer'
+    if (answer.kind === 'answer' && !toolCalls.length && asksSomething(asked)) return { text: words[language].nothingFound, kind: 'not_found', sources: [] }
     const isDone = written.some(({ status }) => status === 'done')
     const lies = !isDone && (claimsToHaveWritten(answer.text, language) || (answer.kind === 'done' && !written.length))
     return {
       text: lies ? words[language].notSaved : answer.text,
-      kind: lies ? 'refused' : answer.kind,
+      kind: lies ? 'refused' : kindOf(answer),
       sources: [...new Set(answer.sources)].filter((id) => seen.has(id)),
     }
   }
 }
+
+/** "I have nothing about the bank. What do you want me to remind you of?" waits for them. */
+const kindOf = ({ kind, text }: Answer): Answer['kind'] => (kind === 'not_found' && text.endsWith('?') ? 'question' : kind)
 
 function read(text: string): Answer | null {
   try {

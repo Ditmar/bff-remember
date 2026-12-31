@@ -60,7 +60,7 @@ export class Assistant {
   async answer(message: Message, mode: Mode = 'hybrid'): Promise<Reply> {
     if (!(await this.flags.isOn('agent'))) throw new AppError('feature_off', 'This is not available right now.')
     const { text, language, mentioned = null, history = [] } = message
-    const route = routeOf(text, language, { mentioned, isReply: history.at(-1)?.from === 'assistant' && history.at(-1)!.text.trim().endsWith('?') })
+    const route = routeOf(text, language, { mentioned, isReply: history.at(-1)?.from === 'assistant' && history.at(-1)!.text.trim().endsWith('?'), isFirst: !history.length })
     if (mode !== 'agent') {
       const reply = await this.direct(message, route, mode === 'direct')
       if (reply) return reply
@@ -95,6 +95,10 @@ export class Assistant {
         // With several, or none, someone has to think which one answers.
         return found && (isLast || found.length === 1) ? this.show(message, found) : null
       }
+      case 'chat':
+        return { ...nothing, text: words[language][route.about], kind: 'answer' }
+      case 'ask':
+        return { ...nothing, text: words[language].ask, kind: 'question' }
       default:
         return null
     }
@@ -125,10 +129,7 @@ export class Assistant {
     if (error) return { ...nothing, text: say.unavailable, kind: 'unavailable', toolCalls: ['get_pending_tasks'] }
     const { tasks, total } = output as { tasks: Found[]; total: number }
     if (!tasks.length) return { ...nothing, text: say.nothingPending[period], kind: 'answer', toolCalls: ['get_pending_tasks'] }
-    const lines = tasks.map(({ text, task }) => {
-      const when = task?.dueAt ? showDate(new Date(task.dueAt), task.hasTime, language, timeZone) : say.noDate
-      return `• ${text} (${when})`
-    })
+    const lines = tasks.map((task) => `• ${task.text} (${whenOf(task, language, timeZone) ?? say.noDate})`)
     if (total > tasks.length) lines.push(say.more(total - tasks.length))
     return { ...nothing, text: [say.pending[period], ...lines].join('\n'), kind: 'answer', sources: tasks.map(sourceOf), toolCalls: ['get_pending_tasks'] }
   }
@@ -138,11 +139,15 @@ export class Assistant {
     return output ? (output as { results: Found[] }).results : null
   }
 
-  private show({ language }: Message, found: Found[]): Reply {
+  private show({ language, timeZone }: Message, found: Found[]): Reply {
     const say = words[language]
     const toolCalls = ['search_memories']
     if (!found.length) return { ...nothing, text: say.nothingFound, kind: 'not_found', toolCalls }
-    return { ...nothing, text: [say.found, ...found.map(({ text }) => `• ${text}`)].join('\n'), kind: 'answer', sources: found.map(sourceOf), toolCalls }
+    const lines = found.map((one) => {
+      const when = whenOf(one, language, timeZone)
+      return `• ${one.text}${when ? ` (${when})` : ''}`
+    })
+    return { ...nothing, text: [say.found, ...lines].join('\n'), kind: 'answer', sources: found.map(sourceOf), toolCalls }
   }
 
   /** Without the AI: what was written if there is something, and what can be found if it is a question. It never writes. */
@@ -163,5 +168,7 @@ export class Assistant {
       : { ...so, text: say.unavailable, kind: 'unavailable', sources: [], written: [], toolCalls }
   }
 }
+
+const whenOf = ({ task }: Found, language: AssistantLanguage, timeZone: string) => (task?.dueAt ? showDate(new Date(task.dueAt), task.hasTime, language, timeZone) : null)
 
 const sourceOf = ({ memoryId, text }: Found) => ({ memoryId, text })

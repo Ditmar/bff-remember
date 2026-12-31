@@ -86,6 +86,9 @@ export interface Application {
   server: FastifyInstance
   toolbox: Toolbox
   assistant: Assistant
+  /** For the evaluations. */
+  memories: Memories
+  spaces: Spaces
   indexer: Indexer
   flags: Flags
   cleaner: PhotoCleaner
@@ -207,6 +210,8 @@ export async function compose(
     server,
     toolbox,
     assistant,
+    memories,
+    spaces,
     indexer,
     flags,
     cleaner,

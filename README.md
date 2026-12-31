@@ -303,6 +303,8 @@ While the `agent` flag is on, `Assistant.answer` (`src/application/agent`) answe
 
 It can't say that something was saved unless a tool did it: `written` has what really happened. `ai_calls` keeps what each step cost, with the id of the message in `task_id`.
 
+One message can't make more than three changes, and a question isn't answered without having looked. `npx tsx evaluation/agent/run.ts` compares the rules, the AI and both with 200 invented cases; `--spend` lets it call the real AI (about 0.02 USD each time, 5 USD in all). Tune only with the `tuning` half: `--set final` shows only totals.
+
 **To add an AI**, write an `AiProvider` in `src/adapters/ai`, choose it in `chooseAi` (`src/composition.ts`), add its price, and add it to `dialects` in `tests/ai-adapters.test.ts`: all of them pass the same tests. OpenAI and Claude are there.
 
 ## Search

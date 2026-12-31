@@ -9,6 +9,9 @@ export const words = {
     halfway: 'No pude terminar todo. Esto es lo que quedó hecho:', failed: 'No se pudo guardar. No he cambiado nada.',
     pending: { today: 'Para hoy tienes:', tomorrow: 'Para mañana tienes:', week: 'Para los próximos siete días tienes:', overdue: 'Se te pasó:', any: 'Tienes pendiente:' } satisfies Record<Period, string>,
     nothingPending: { today: 'No tienes nada para hoy.', tomorrow: 'No tienes nada para mañana.', week: 'No tienes nada para los próximos siete días.', overdue: 'No tienes nada atrasado.', any: 'No tienes nada pendiente.' } satisfies Record<Period, string>,
+    hello: 'Hola. ¿Qué quieres guardar, recordar o buscar?', thanks: 'De nada.',
+    help: 'Guardo lo que me cuentas, te aviso cuando toca y busco lo que ya guardaste. Por ejemplo: «El pasaporte está en el cajón», «Recuérdame pagar la luz mañana» o «¿Dónde está el pasaporte?».',
+    ask: '¿A qué te refieres? Dime de qué se trata y lo hago.',
     more: (count: number) => `Y ${count} más.`, allDay: 'todo el día', noDate: 'sin fecha',
   },
   en: {
@@ -18,6 +21,9 @@ export const words = {
     halfway: "I couldn't finish everything. This is what was done:", failed: "It couldn't be saved. I haven't changed anything.",
     pending: { today: 'For today you have:', tomorrow: 'For tomorrow you have:', week: 'For the next seven days you have:', overdue: 'You missed:', any: 'You have to do:' } satisfies Record<Period, string>,
     nothingPending: { today: 'You have nothing for today.', tomorrow: 'You have nothing for tomorrow.', week: 'You have nothing for the next seven days.', overdue: 'You have nothing overdue.', any: 'You have nothing to do.' } satisfies Record<Period, string>,
+    hello: 'Hello. What do you want to save, remember or find?', thanks: "You're welcome.",
+    help: 'I save what you tell me, warn you when it is time and find what you saved. For example: “The passport is in the drawer”, “Remind me to pay the electricity tomorrow” or “Where is the passport?”.',
+    ask: 'What do you mean? Tell me what it is about and I will do it.',
     more: (count: number) => `And ${count} more.`, allDay: 'all day', noDate: 'no date',
   },
 } satisfies Record<AssistantLanguage, unknown>

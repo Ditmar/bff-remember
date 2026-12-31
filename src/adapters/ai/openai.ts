@@ -1,4 +1,4 @@
-import { AiError, FREE } from '../../application/ai.ts'
+import { AiError, FREE, waitOf } from '../../application/ai.ts'
 import type { AiFile, AiMessage, AiPrice, AiProvider, AiReply, AiRequest } from '../../application/ports.ts'
 
 interface Completion {
@@ -37,7 +37,7 @@ export class OpenAi implements AiProvider {
         signal: AbortSignal.timeout(timeoutMs),
       })
       // Without the body of an error: it could repeat private text in the logs.
-      if (!response.ok) throw new AiError(`The AI responded ${response.status}`, response.status === 429 || response.status >= 500, FREE)
+      if (!response.ok) throw new AiError(`The AI responded ${response.status}`, response.status === 429 || response.status >= 500, FREE, waitOf(response.headers))
       body = (await response.json()) as Completion
     } catch (err) {
       if (err instanceof AiError) throw err

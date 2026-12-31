@@ -124,6 +124,24 @@ describe('what it says is what happened', () => {
     await api.close()
   })
 
+  test('an answer to a question without having looked is not told', async () => {
+    const { api, ai, say } = await start([() => final('París'), () => final('París')])
+    expect(await say('¿Cuál es la capital de Francia y cuántos viven ahí?')).toMatchObject({ kind: 'not_found', text: 'No tengo nada guardado sobre eso.', sources: [] })
+    expect(ai.requests).toHaveLength(2)
+    await api.close()
+  })
+
+  test('one message does not change everything: more than three writes, and none is done', async () => {
+    const texts = ['uno', 'dos', 'tres', 'cuatro']
+    const { api, say, all } = await start([
+      () => ({ calls: texts.map((text) => ['save_memory', { text }]) }),
+      (results) => final(results.every(({ error }) => error?.code === 'too_many') ? '¿Cuáles de esas?' : 'no', 'question'),
+    ])
+    expect(await say('Ocúpate de todas las cosas')).toMatchObject({ kind: 'question', text: '¿Cuáles de esas?', written: [] })
+    expect(await all()).toEqual([])
+    await api.close()
+  })
+
   test('what others would see waits for the person', async () => {
     const { api, ana, say, all } = await start([() => ({ calls: [['save_memory', { text: 'La clave del wifi es Sol' }]] }), () => final('Falta que lo aceptes', 'done')])
     const { body } = await ana.call('POST', '/spaces', { kind: 'household', name: 'Casa' })
@@ -187,6 +205,22 @@ describe('it always ends', () => {
     await api.close()
   })
 
+  test('it waits what the service asks for, unless it is too long for someone who is waiting', async () => {
+    for (const [waitMs, stopped, steps] of [[200, null, 2], [60_000, 'provider', 1]] as const) {
+      let isFirst = true
+      const busy = new SimulatedAi(() => {
+        if (!isFirst) return final('¿Cuál?', 'question')
+        isFirst = false
+        throw new AiError('The AI responded 429', true, FREE, waitMs)
+      })
+      const { api, say } = await start(null, { ai: busy })
+      const from = performance.now()
+      expect(await say('Cambia lo de las llaves')).toMatchObject({ stopped, steps })
+      if (!stopped) expect(performance.now() - from).toBeGreaterThan(waitMs - 5)
+      await api.close()
+    }
+  })
+
   test('if it falls after writing, what was written is told', async () => {
     const { api, say, all } = await start([
       () => ({ calls: [['save_memory', { text: 'Regar las plantas' }]] }),
@@ -248,14 +282,15 @@ describe('what the rules understand never reaches the AI', () => {
     ['¿Qué tengo hoy?', 'pending'], ['¿Dónde dejé el pasaporte?', 'search'], ['¿A quién le presté el taladro?', 'search'], ['¿Cuál es la clave del wifi?', 'search'],
     ['El pasaporte está en el cajón', 'save'], ['Le presté el taladro a Carlos', 'save'], ['Comprar arroz, aceite y sal', 'save'],
     // Not clear enough.
-    ['hola', 'agent'], ['sí', 'agent'], ['Cambia la fecha del dentista', 'agent'], ['Borra lo del pasaporte', 'agent'], ['¿Cuándo vence la garantía del refri?', 'agent'],
+    ['hola', 'chat'], ['¡Muchas gracias!', 'chat'], ['¿Qué puedes hacer?', 'chat'], ['Márcalo como hecho', 'ask'], ['Avísame mañana a las 5', 'ask'], ['sí', 'agent'], ['Cambia la fecha del dentista', 'agent'], ['Borra lo del pasaporte', 'agent'], ['¿Cuándo vence la garantía del refri?', 'agent'],
     ['¿Cuánto me debe Luis?', 'agent'], ['¿Dónde están las llaves y quién las tiene?', 'agent'], ['Recuérdame pagar cada mes', 'agent'], ['Recuérdame lo del banco', 'agent'],
-    [WASHER, 'agent'], ['El pasaporte está en el cajón. ¿Y el carnet?', 'agent'], ['¿Qué tengo guardado de Carlos?', 'agent'], ['Ya compré', 'agent'],
+    [WASHER, 'agent'], ['El pasaporte está en el cajón. ¿Y el carnet?', 'agent'], ['¿Qué tengo guardado de Carlos?', 'agent'], ['Ya compré', 'agent'], ['Ya pagué la luz', 'agent'], ['Avísame a las 5 lo del gas', 'agent'],
+    ['Recuérdame comprar pilas mañana y llamar a Jorge el miércoles', 'agent'], ['Dentro de diez días tengo que devolver el libro, recuérdamelo', 'agent'],
   ])('%s → %s', (text, to) => expect(routeOf(text, 'es').to).toBe(to))
 
   test.each([
     ['What do I have to do today?', 'pending'], ['What are my tasks for this week', 'pending'], ['Where are the keys?', 'search'], ['The keys are in the blue box', 'save'],
-    ['I lent my drill to Carlos', 'save'], ['hello', 'agent'], ['When does the warranty expire?', 'agent'], ['Delete that', 'agent'], ['Remind me every month', 'agent'],
+    ['I lent my drill to Carlos', 'save'], ['hello', 'chat'], ['Mark it as done', 'ask'], ['I paid the electricity', 'agent'], ['When does the warranty expire?', 'agent'], ['Delete that', 'agent'], ['Remind me every month', 'agent'],
   ])('%s → %s', (text, to) => expect(routeOf(text, 'en').to).toBe(to))
 
   test('a date only makes a reminder when that is all, and an answer is not a message alone', () => {
@@ -263,6 +298,7 @@ describe('what the rules understand never reaches the AI', () => {
     expect(routeOf('Recuérdame pagar la luz mañana', 'es', { mentioned }).to).toBe('remind')
     for (const text of ['Recuérdame pagar la luz mañana y también el agua', 'Avísame mañana si llueve', 'Mañana tengo dentista']) expect(routeOf(text, 'es', { mentioned }).to).toBe('agent')
     expect(routeOf('La caja azul está rota', 'es', { isReply: true }).to).toBe('agent')
+    expect(routeOf('Márcalo como hecho', 'es', { isFirst: false }).to).toBe('agent')
   })
 })
 

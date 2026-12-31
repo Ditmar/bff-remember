@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { AiError, FREE } from '../../application/ai.ts'
+import { AiError, FREE, waitOf } from '../../application/ai.ts'
 import type { AiFile, AiMessage, AiPrice, AiProvider, AiReply, AiRequest } from '../../application/ports.ts'
 
 /** Claude, with the Messages API. */
@@ -37,7 +37,7 @@ export class AnthropicAi implements AiProvider {
       if (err instanceof Anthropic.APIConnectionError) throw new AiError('The AI did not respond', true)
       if (!(err instanceof Anthropic.APIError)) throw new AiError('The AI did not answer as expected', false)
       const status = Number(err.status)
-      throw new AiError(`The AI responded ${status}`, status === 429 || status >= 500, FREE)
+      throw new AiError(`The AI responded ${status}`, status === 429 || status >= 500, FREE, waitOf(err.headers))
     }
     const { input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens } = message.usage
     const cachedTokens = cache_read_input_tokens ?? 0
