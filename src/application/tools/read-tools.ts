@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { isAudio } from '../../domain/document.ts'
 import { AppError } from '../../domain/errors.ts'
 import { contradictions, knownFacts } from '../../domain/fact.ts'
+import { warrantyOf } from '../../domain/warranty.ts'
+import { shiftDay, weekdays } from '../../domain/days.ts'
 import type { Memory } from '../../domain/memory.ts'
 import type { Documents } from '../documents.ts'
 import type { Members } from '../members.ts'
@@ -75,6 +77,10 @@ export function readTools({ memories, search, documents, members }: Services): T
             quote: z.string().nullable().describe('The exact words that say it'),
           }),
         })),
+        warranty: z
+          .object({ until: z.string().nullable(), certain: z.boolean(), missing: z.enum(['purchase_date']).nullable() })
+          .nullable()
+          .describe('Until which day it lasts, already calculated. `certain: false`: nobody confirmed it. `missing`: what to ask to know it. null: nothing says that there is one, or what is said clashes'),
         conflicts: z.array(z.string()).describe('Kinds of facts with several values when only one can be right'),
         files: z.array(z.object({
           fileId: z.string(), kind: z.enum(['photo', 'document', 'audio']), name: z.string().nullable(), pages: z.number().nullable(),
@@ -91,6 +97,7 @@ export function readTools({ memories, search, documents, members }: Services): T
           facts: facts.map(({ kind, value, status, source: { type, id, page, quote } }) => ({
             kind, value, status: status as 'confirmed', source: { type, fileId: id, page, quote: quote && excerptOf(quote, 300).text },
           })),
+          warranty: warrantyOf(memory.facts),
           conflicts: contradictions(facts),
           files: [
             ...memory.photos.map(({ id }) => ({ fileId: id, kind: 'photo' as const, name: null, pages: null, isRead: isRead(id) })),
@@ -177,6 +184,21 @@ export function readTools({ memories, search, documents, members }: Services): T
         const found = await documents.search(place, query, limit)
         return { results: found.map(({ quote, ...one }) => ({ ...one, quote: excerptOf(quote, 600).text })) }
       },
+    }),
+
+    readTool({
+      name: 'calculate_date',
+      title: 'Calculate a date',
+      description:
+        'Adds or takes time from a day, or finds the next weekday, and says which weekday it is. Use it for any date that is not written as it is, such as "on Friday", "in ten days" or "a month before": never calculate one yourself.',
+      input: z.strictObject({
+        from: z.iso.date().describe('Such as 2027-01-06. Today, if they count from now'),
+        months: z.int().min(-1_200).max(1_200).default(0).describe('Negative: before'),
+        days: z.int().min(-36_500).max(36_500).default(0).describe('Negative: before. A week is 7'),
+        weekday: z.enum(weekdays).optional().describe('After that, the first one, that day included'),
+      }),
+      output: z.object({ date: z.string(), weekday: z.enum(weekdays) }),
+      run: async (_, { from, ...change }) => shiftDay(from, change),
     }),
   ]
 }

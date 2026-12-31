@@ -58,6 +58,11 @@ export const flagDefinitions = {
     description:
       'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it, also in its photos and documents. The text and the files are then sent to that AI. It is a proposal until a person confirms it.',
   },
+  agent: {
+    enabled: false,
+    sentToApp: false,
+    description: 'People can write to an assistant that answers and saves for them. What the rules understand costs nothing; the rest goes to an AI, if there is one.',
+  },
   mcp: {
     enabled: false,
     sentToApp: false,

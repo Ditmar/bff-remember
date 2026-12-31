@@ -31,7 +31,7 @@ describe('the adapter of OpenAI', () => {
 
   test('translates the question and the answer', async () => {
     const fetch = answers(200, done({ content: '{"a":1}' }))
-    expect(await ai.reply(request)).toEqual({ text: '{"a":1}', usage: { inputTokens: 50, cachedTokens: 20, outputTokens: 7 } })
+    expect(await ai.reply(request)).toEqual({ text: '{"a":1}', calls: [], usage: { inputTokens: 50, cachedTokens: 20, outputTokens: 7 } })
     const [url, init] = fetch.mock.calls[0]!
     expect(url).toBe('https://ai.test/v1/chat/completions')
     expect(JSON.parse(String(init.body))).toMatchObject({

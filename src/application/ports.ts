@@ -118,11 +118,27 @@ export interface AiFile {
   pages: number
 }
 
-export interface AiMessage {
-  role: 'user'
-  text: string
-  files?: AiFile[]
+/** Something that the AI can ask for. It is never done by it: `calls` say what it wants. */
+export interface AiTool {
+  name: string
+  description: string
+  /** JSON Schema. */
+  schema: object
 }
+
+export interface AiToolCall {
+  id: string
+  name: string
+  /** Null if what it wrote is not JSON. */
+  args: unknown
+}
+
+export type AiMessage =
+  | { role: 'user'; text: string; files?: AiFile[] }
+  /** What it answered before. `native`: as `AiReply` gave it, for its adapter. */
+  | { role: 'assistant'; text: string; calls: AiToolCall[]; native?: unknown; files?: undefined }
+  /** What came out of one of its calls. All of them go right after the message that has them. */
+  | { role: 'tool'; callId: string; text: string; isError: boolean; files?: undefined }
 
 /** What is asked to an AI, in words of Recuerda. Each adapter translates it for its own. */
 export interface AiRequest {
@@ -130,6 +146,7 @@ export interface AiRequest {
   messages: AiMessage[]
   /** The answer is JSON with this JSON Schema. */
   output?: { name: string; schema: object }
+  tools?: AiTool[]
   maxOutputTokens: number
   timeoutMs: number
 }
@@ -142,7 +159,11 @@ export interface AiUsage {
 }
 
 export interface AiReply {
+  /** Empty if it only asks for tools. */
   text: string
+  calls: AiToolCall[]
+  /** What only its adapter understands, and has to come back as it was. */
+  native?: unknown
   usage: AiUsage
 }
 
@@ -157,6 +178,8 @@ export interface AiPrice {
 export interface AiProvider {
   readonly model: string
   readonly price: AiPrice
+  /** What it can write, and is paid, besides `maxOutputTokens`. */
+  readonly thinkingTokens?: number
   reply(request: AiRequest): Promise<AiReply>
 }
 
@@ -171,7 +194,7 @@ export interface Transcriber {
 export interface AiCallRepository {
   /** Keeps `cost` aside. Null, without writing, if with it what was spent since then goes over the budget. */
   start(
-    call: { purpose: string; userId: string | null; model: string; cost: number; at: Date },
+    call: { purpose: string; userId: string | null; model: string; cost: number; at: Date; taskId?: string | undefined; step?: number | undefined },
     budget: number,
     since: Date,
   ): Promise<string | null>

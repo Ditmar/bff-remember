@@ -52,5 +52,5 @@ export function realAi(): Ai {
   if (!env.AI_PROVIDER_API_KEY || !price) throw new Error('.env needs AI_PROVIDER_API_KEY and a model with a known price')
   const config = readConfig({ ...env, DATABASE_URL: 'none', CODE_SECRET: 'x'.repeat(32) })
   const transcriber = new OpenAiTranscriber(config.AI_TRANSCRIPTION_URL, env.AI_PROVIDER_API_KEY, config.AI_TRANSCRIPTION_MODEL, config.AI_TRANSCRIPTION_PRICE)
-  return new Ai(new OpenAi(env.AI_PROVIDER_API_URL!, env.AI_PROVIDER_API_KEY, model, price), ledger, TOTAL, pino({ level: 'error' }), undefined, transcriber)
+  return new Ai(new OpenAi(env.AI_PROVIDER_API_URL || 'https://api.openai.com/v1/chat/completions', env.AI_PROVIDER_API_KEY, model, price), ledger, TOTAL, pino({ level: 'error' }), undefined, transcriber)
 }

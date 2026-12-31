@@ -12,10 +12,13 @@ export class SimulatedAi implements AiProvider {
   ) {}
 
   async reply(request: AiRequest): Promise<AiReply> {
-    this.requests.push(request)
+    // As it was now: the conversation goes on in the same list.
+    this.requests.push({ ...request, messages: [...request.messages] })
     const answer = await this.answer(request)
-    const text = typeof answer === 'string' ? answer : JSON.stringify(answer)
-    return { text, usage: { inputTokens: 100, cachedTokens: 0, outputTokens: 20 } }
+    // `{ calls: [['tool', args]] }` asks for tools.
+    const calls = (answer as { calls?: [string, unknown][] } | null)?.calls?.map(([name, args], index) => ({ id: `call-${this.requests.length}-${index}`, name, args })) ?? []
+    const text = calls.length ? '' : typeof answer === 'string' ? answer : JSON.stringify(answer)
+    return { text, calls, usage: { inputTokens: 100, cachedTokens: 0, outputTokens: 20 } }
   }
 }
 

@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify'
+import { AnthropicAi } from './adapters/ai/anthropic.ts'
 import { OpenAi } from './adapters/ai/openai.ts'
 import { OpenAiTranscriber } from './adapters/ai/openai-transcriber.ts'
 import { priceOf } from './adapters/ai/prices.ts'
@@ -56,6 +57,8 @@ import { READ_MEMORY, Reader } from './application/reader.ts'
 import { Search } from './application/search.ts'
 import { Spaces } from './application/spaces.ts'
 import { Things } from './application/things.ts'
+import { Agent } from './application/agent/agent.ts'
+import { Assistant } from './application/agent/assistant.ts'
 import { writeTools } from './application/tools/write-tools.ts'
 import { Actions, CLOSE_ACTION } from './application/actions.ts'
 import { PrismaActions } from './adapters/persistence/prisma-actions.ts'
@@ -82,6 +85,7 @@ export interface Overrides {
 export interface Application {
   server: FastifyInstance
   toolbox: Toolbox
+  assistant: Assistant
   indexer: Indexer
   flags: Flags
   cleaner: PhotoCleaner
@@ -160,6 +164,11 @@ export async function compose(
     [...readTools({ memories, search, documents, members }), ...writeTools(memories, clock)], spaces, actions, memories, members, logger,
   )
 
+  const agent = ai && new Agent(ai, toolbox, {
+    steps: config.AGENT_MAX_STEPS, toolCalls: config.AGENT_MAX_TOOL_CALLS, timeoutMs: config.AGENT_TIMEOUT_SECONDS * 1_000, budget: config.AGENT_TASK_BUDGET_USD,
+  }, logger)
+  const assistant = new Assistant(toolbox, agent, flags, clock)
+
   const server = await createServer(
     {
       actions,
@@ -197,6 +206,7 @@ export async function compose(
   return {
     server,
     toolbox,
+    assistant,
     indexer,
     flags,
     cleaner,
@@ -217,15 +227,16 @@ export async function compose(
 function chooseAi(c: Config): AiProvider | null {
   const [input, cached, output] = c.AI_PRICE ?? []
   const price = c.AI_PRICE ? { input: input!, cached: cached!, output: output! } : priceOf(c.AI_PROVIDER_DEFAULT_MODEL)
-  return c.AI_PROVIDER_API_KEY && price
-    ? new OpenAi(c.AI_PROVIDER_API_URL, c.AI_PROVIDER_API_KEY, c.AI_PROVIDER_DEFAULT_MODEL, price)
-    : null
+  if (!c.AI_PROVIDER_API_KEY || !price) return null
+  return c.AI_PROVIDER === 'anthropic'
+    ? new AnthropicAi(c.AI_PROVIDER_API_KEY, c.AI_PROVIDER_DEFAULT_MODEL, price, c.AI_PROVIDER_API_URL)
+    : new OpenAi(c.AI_PROVIDER_API_URL ?? 'https://api.openai.com/v1/chat/completions', c.AI_PROVIDER_API_KEY, c.AI_PROVIDER_DEFAULT_MODEL, price)
 }
 
 const choosePush = (c: Config): PushSender | null => (c.PUSH === 'expo' ? new ExpoPush(c.EXPO_ACCESS_TOKEN) : null)
 
 const chooseTranscriber = (c: Config): Transcriber | null =>
-  c.AI_PROVIDER_API_KEY
+  c.AI_PROVIDER_API_KEY && c.AI_PROVIDER === 'openai'
     ? new OpenAiTranscriber(c.AI_TRANSCRIPTION_URL, c.AI_PROVIDER_API_KEY, c.AI_TRANSCRIPTION_MODEL, c.AI_TRANSCRIPTION_PRICE)
     : null
 

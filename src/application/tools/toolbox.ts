@@ -59,6 +59,13 @@ export class Toolbox {
     return result
   }
 
+  /** For those that write: when nobody knows if it was done, it asks again with the same key, that says it and doesn't do it twice. */
+  async write(principal: Principal, name: string, args: unknown, request: Request): Promise<ToolResult> {
+    const result = await this.call(principal, name, args, request)
+    const isUnknown = result.error?.code === 'timeout' || result.error?.code === 'internal_error'
+    return isUnknown ? this.call(principal, name, args, request) : result
+  }
+
   private async run(tool: Tool, { userId, spaceId }: Principal, args: unknown, request?: Request): Promise<ToolResult> {
     const input = tool.input.safeParse(args ?? {})
     if (!input.success) {

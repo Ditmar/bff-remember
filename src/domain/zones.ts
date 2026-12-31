@@ -17,6 +17,15 @@ function wallClock(at: Date, timeZone: string): number {
   return Date.UTC(get('year'), get('month') - 1, get('day'), get('hour'), get('minute'), get('second'))
 }
 
+/** What the clocks say there, with its offset: 2027-01-04T10:00:00-04:00. */
+export function localTime(at: Date, timeZone: string): string {
+  const seconds = Math.floor(at.getTime() / 1000) * 1000
+  const minutes = Math.round((wallClock(at, timeZone) - seconds) / 60_000)
+  const two = (value: number) => String(Math.floor(value)).padStart(2, '0')
+  const offset = Math.abs(minutes)
+  return `${new Date(seconds + minutes * 60_000).toISOString().slice(0, 19)}${minutes < 0 ? '-' : '+'}${two(offset / 60)}:${two(offset % 60)}`
+}
+
 /** The day it is there, as 2026-12-30. */
 export const dayIn = (at: Date, timeZone: string): string => new Date(wallClock(at, timeZone)).toISOString().slice(0, 10)
 

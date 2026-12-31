@@ -297,6 +297,14 @@ Those that write (`save_memory`, `create_reminder`, `update_memory`) go through 
 
 A test fails if `src/domain` or `src/application` import anything but `zod` and Node.
 
+## The assistant
+
+While the `agent` flag is on, `Assistant.answer` (`src/application/agent`) answers what a person writes. `routeOf` (`src/domain/assistant/route.ts`) sends what is clear to the tools, without an AI: saving something, a list, a contact, a reminder with a date that the phone read, what is pending, and a question with only one match. The rest goes to `Agent`, that works with the tools within the `AGENT_` limits. If there is no AI, no budget or it falls, questions are searched and nothing is written.
+
+It can't say that something was saved unless a tool did it: `written` has what really happened. `ai_calls` keeps what each step cost, with the id of the message in `task_id`.
+
+**To add an AI**, write an `AiProvider` in `src/adapters/ai`, choose it in `chooseAi` (`src/composition.ts`), add its price, and add it to `dialects` in `tests/ai-adapters.test.ts`: all of them pass the same tests. OpenAI and Claude are there.
+
 ## Search
 
 Each search combines meaning (vectors) with keywords. Vectors are computed in the background, so saving never waits, and keywords still work if the provider is down.

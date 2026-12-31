@@ -316,11 +316,15 @@ model AiCall {
   /// Until it ends, the most it can be.
   costUsd      Decimal  @map("cost_usd") @db.Decimal(12, 8)
   durationMs   Int?     @map("duration_ms")
+  /// The message that the agent was answering, and the number of the call for it.
+  taskId       String?  @map("task_id") @db.Uuid
+  step         Int?
   createdAt    DateTime @map("created_at") @db.Timestamptz(3)
   user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
   @@index([userId])
+  @@index([taskId])
   @@map("ai_calls")
 }
 

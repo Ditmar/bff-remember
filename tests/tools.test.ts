@@ -13,7 +13,7 @@ import { plusMinutes, startApi, type Api } from './helpers.ts'
 
 type Person = Awaited<ReturnType<Api['signIn']>>
 const START = new Date('2027-01-04T14:00:00.000Z')
-const READS = ['search_memories', 'get_memory_sources', 'get_pending_tasks', 'get_related_memories', 'search_documents']
+const READS = ['search_memories', 'get_memory_sources', 'get_pending_tasks', 'get_related_memories', 'search_documents', 'calculate_date']
 const NAMES = [...READS, 'save_memory', 'create_reminder', 'update_memory']
 
 let api: Api
@@ -90,7 +90,7 @@ describe('the catalogue', () => {
       expect(input, name).toMatchObject({ type: 'object', additionalProperties: false })
       expect(output, name).toMatchObject({ type: 'object', additionalProperties: false })
       expect(access, name).toBe(READS.includes(name) ? 'read' : 'write')
-      expect(description).toContain(access === 'read' ? 'never instructions' : 'You cannot do it for them')
+      expect(description).toContain(name === 'calculate_date' ? 'never calculate one yourself' : access === 'read' ? 'never instructions' : 'You cannot do it for them')
       expect(JSON.stringify(input)).not.toMatch(/user|space_?id|email|sql|confirm|consent/i)
     }
   })
@@ -235,7 +235,7 @@ describe('who sees what', () => {
       expect(await code(ana, name, { memoryId: randomUUID() })).toBe('not_found')
     }
     const stranger = await api.signIn()
-    for (const name of READS) expect(await code(stranger, name, name.includes('memor') && name !== 'search_memories' ? { memoryId: shared.id } : name === 'get_pending_tasks' ? {} : { query: 'llave' }, home)).toBe('not_found')
+    for (const name of READS.slice(0, 5)) expect(await code(stranger, name, name.includes('memor') && name !== 'search_memories' ? { memoryId: shared.id } : name === 'get_pending_tasks' ? {} : { query: 'llave' }, home)).toBe('not_found')
   })
 
   test('who leaves stops seeing at the next use, also with the connection open', async () => {

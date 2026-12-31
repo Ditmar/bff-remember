@@ -26,14 +26,20 @@ const schema = z
     PHOTOS_ACCESS_KEY_ID: optional,
     PHOTOS_SECRET_ACCESS_KEY: optional,
     PHOTOS_REGION: z.string().default('auto'),
-    // Any AI with the "chat completions" API of OpenAI.
-    AI_PROVIDER_API_URL: z.url().default('https://api.openai.com/v1/chat/completions'),
+    // `openai`: any AI with its "chat completions" API.
+    AI_PROVIDER: z.enum(['openai', 'anthropic']).default('openai'),
+    AI_PROVIDER_API_URL: z.url().optional().or(z.literal('').transform(() => undefined)),
     AI_PROVIDER_API_KEY: optional,
     AI_PROVIDER_DEFAULT_MODEL: z.string().default('gpt-6-luna'),
     AI_TRANSCRIPTION_URL: z.url().default('https://api.openai.com/v1/audio/transcriptions'),
     AI_TRANSCRIPTION_MODEL: z.string().default('gpt-transcribe'),
     // USD per minute. https://developers.openai.com/api/docs/models/gpt-transcribe, read on 2026-12-30.
     AI_TRANSCRIPTION_PRICE: z.coerce.number().positive().default(0.0045),
+    // What the agent can use for each message, at most.
+    AGENT_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(8),
+    AGENT_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(50).default(14),
+    AGENT_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(300).default(60),
+    AGENT_TASK_BUDGET_USD: z.coerce.number().min(0).default(0.02),
     PUSH: z.enum(['none', 'expo']).default('none'),
     EXPO_ACCESS_TOKEN: optional,
     // Of a PDF or an audio.

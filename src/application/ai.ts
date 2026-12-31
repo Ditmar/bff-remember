@@ -32,10 +32,10 @@ export const costOf = ({ inputTokens, cachedTokens, outputTokens }: AiUsage, pri
 const MOST_TOKENS_IN_A_PAGE = 5_000
 
 /** The most it can cost. A token is hardly ever less than two characters in these languages. */
-function mostItCosts({ instructions, messages, output, maxOutputTokens }: AiRequest, price: AiPrice): number {
-  const characters = JSON.stringify([instructions, messages.map(({ text }) => text), output]).length
+function mostItCosts({ instructions, messages, output, tools, maxOutputTokens }: AiRequest, price: AiPrice, thinkingTokens = 0): number {
+  const characters = JSON.stringify([instructions, messages.map(({ files: _, ...message }) => message), output, tools]).length
   const pages = messages.reduce((sum, { files = [] }) => sum + files.reduce((all, file) => all + file.pages, 0), 0)
-  return costOf({ inputTokens: Math.ceil(characters / 2) + 100 + pages * MOST_TOKENS_IN_A_PAGE, cachedTokens: 0, outputTokens: maxOutputTokens }, price)
+  return costOf({ inputTokens: Math.ceil(characters / 2) + 100 + pages * MOST_TOKENS_IN_A_PAGE, cachedTokens: 0, outputTokens: maxOutputTokens + thinkingTokens }, price)
 }
 
 /**
@@ -62,12 +62,17 @@ export class Ai {
     return this.transcriber !== null
   }
 
-  ask(purpose: string, userId: string | null, request: AiRequest): Promise<AiReply> {
-    const { model, price } = this.provider
-    return this.pay(purpose, userId, model, mostItCosts(request, price), async () => {
+  costOf(usage: AiUsage): number {
+    return costOf(usage, this.provider.price)
+  }
+
+  /** `task`: to know what each step of the same one cost. */
+  ask(purpose: string, userId: string | null, request: AiRequest, task?: { taskId: string; step: number }): Promise<AiReply> {
+    const { model, price, thinkingTokens } = this.provider
+    return this.pay(purpose, userId, model, mostItCosts(request, price, thinkingTokens), async () => {
       const reply = await this.provider.reply(request)
       return { result: reply, usage: reply.usage, cost: costOf(reply.usage, price) }
-    }, price)
+    }, price, task)
   }
 
   /** What is said in an audio. It costs by its length. */
@@ -87,10 +92,11 @@ export class Ai {
     most: number,
     call: () => Promise<{ result: T; usage: AiUsage | null; cost: number }>,
     price: AiPrice = { input: 0, cached: 0, output: 0 },
+    task?: { taskId: string; step: number },
   ): Promise<T> {
     const now = this.clock()
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()))
-    const id = await this.calls.start({ purpose, userId, model, cost: most, at: now }, this.budget, month)
+    const id = await this.calls.start({ purpose, userId, model, cost: most, at: now, ...task }, this.budget, month)
     if (id === null) {
       this.logger.error({ purpose, budget: this.budget }, 'The AI was not used: there is no budget left')
       throw new NoBudget()
