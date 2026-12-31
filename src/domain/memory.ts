@@ -1,5 +1,8 @@
 import { AppError } from './errors.ts'
+import type { Document, Reading } from './document.ts'
+import type { Fact } from './fact.ts'
 import type { Language } from './language.ts'
+import { type Audience, EVERYONE } from './permissions.ts'
 import type { Photo } from './photo.ts'
 
 export interface Task {
@@ -27,9 +30,22 @@ export interface ChecklistItem {
 export const MAX_CHECKLIST_ITEMS = 50
 export const MAX_CHECKLIST_ITEM_LENGTH = 120
 
+/** Where a memory comes from. `id`: the one of the message, in a channel. */
+export interface MemorySource {
+  type: string
+  id: string | null
+}
+
+export const FROM_APP: MemorySource = { type: 'app', id: null }
+
 export interface Memory {
   id: string
+  /** Who wrote it. */
   userId: string
+  spaceId: string
+  audience: Audience
+  /** The customer of a company that it is about. */
+  customerId: string | null
   /** The person's own words. Never rewritten. */
   text: string
   person: string | null
@@ -42,8 +58,16 @@ export interface Memory {
   language: Language | null
   /** The oldest first. */
   photos: Photo[]
+  documents: Document[]
+  /** Of its photos and documents, those that were or will be read. */
+  readings: Reading[]
   /** In the order of the person. It is not searched, so changing it computes no vector. */
   checklist: ChecklistItem[]
+  /** What was read in it, also what was rejected. */
+  facts: Fact[]
+  source: MemorySource
+  /** Grows when the content changes. */
+  revision: number
   indexed: boolean
   createdAt: Date
   updatedAt: Date
@@ -60,15 +84,26 @@ export interface MemoryInput {
   checklist?: { id: string; text: string; completed: boolean }[] | undefined
   language?: Language | undefined
   mentionedDate?: MentionedDate | null | undefined
+  audience?: Audience | undefined
+  customerId?: string | null | undefined
+  source?: MemorySource | undefined
 }
 
-export type MemoryChanges = { [K in keyof MemoryInput]?: MemoryInput[K] | undefined }
+export type MemoryChanges = { [K in keyof Omit<MemoryInput, 'source'>]?: MemoryInput[K] | undefined }
 
-export function createMemory(id: string, userId: string, input: MemoryInput, now: Date): Memory {
+export function createMemory(
+  id: string,
+  { userId, spaceId }: { userId: string; spaceId: string },
+  input: MemoryInput,
+  now: Date,
+): Memory {
   if (input.task?.dueAt) requireFutureDate(input.task.dueAt, now)
   return {
     id,
     userId,
+    spaceId,
+    audience: input.audience ?? EVERYONE,
+    customerId: input.customerId ?? null,
     text: input.text,
     person: input.person ?? null,
     place: input.place ?? null,
@@ -77,7 +112,12 @@ export function createMemory(id: string, userId: string, input: MemoryInput, now
     mentionedDate: input.mentionedDate ?? null,
     language: input.language ?? null,
     photos: [],
+    documents: [],
+    readings: [],
     checklist: listOf(input.checklist ?? [], [], now),
+    facts: [],
+    source: input.source ?? FROM_APP,
+    revision: 1,
     indexed: false,
     createdAt: now,
     updatedAt: now,
@@ -92,6 +132,8 @@ export function editMemory(current: Memory, changes: MemoryChanges, now: Date): 
     place: changes.place === undefined ? current.place : changes.place,
     item: changes.item === undefined ? current.item : changes.item,
     language: changes.language ?? current.language,
+    audience: changes.audience ?? current.audience,
+    customerId: changes.customerId === undefined ? current.customerId : changes.customerId,
     checklist: changes.checklist ? listOf(changes.checklist, current.checklist, now) : current.checklist,
     updatedAt: now,
   }

@@ -15,6 +15,11 @@ export function memoryStorage() {
       if (storage.failing) throw new Error('The storage is down')
       files.set(key, { bytes, contentType })
     },
+    async get(key: string) {
+      const file = files.get(key)
+      if (storage.failing || !file) throw new Error('The storage is down')
+      return file.bytes
+    },
     async delete(key: string) {
       if (storage.failing) throw new Error('The storage is down')
       files.delete(key)
@@ -24,7 +29,7 @@ export function memoryStorage() {
   return storage
 }
 
-export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** The whole API with a real database and an in-memory mailbox. */
 export async function startApi(

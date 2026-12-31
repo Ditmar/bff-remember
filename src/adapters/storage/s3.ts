@@ -45,6 +45,12 @@ export class S3PhotoStorage implements PhotoStorage {
     )
   }
 
+  async get(key: string): Promise<Uint8Array> {
+    const { Body } = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }))
+    if (!Body) throw new Error('The file is empty')
+    return Body.transformToByteArray()
+  }
+
   async delete(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }))
   }

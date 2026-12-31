@@ -1,6 +1,6 @@
 import { highlight, type Range } from '../domain/highlight.ts'
 import type { Memory } from '../domain/memory.ts'
-import type { EmbeddingGenerator, Logger, MemoryRepository } from './ports.ts'
+import type { EmbeddingGenerator, Logger, MemoryRepository, Place, SearchFilter } from './ports.ts'
 
 export interface SearchResponse {
   /** "keywords" when searching by meaning was not possible. */
@@ -19,11 +19,11 @@ export class Search {
     private readonly logger: Logger,
   ) {}
 
-  async find(userId: string, query: string, limit: number): Promise<SearchResponse> {
-    const byMeaning = await this.byMeaning(userId, query)
+  async find(place: Place, query: string, limit: number, filter: SearchFilter = {}): Promise<SearchResponse> {
+    const byMeaning = await this.byMeaning(place, query, filter)
     // With meaning, sharing one word says nothing. Without it, words are all there is.
     const also = byMeaning ? 'notIndexed' : 'closest'
-    const byKeywords = await this.repository.searchByKeywords(userId, query, { also, limit: CANDIDATES })
+    const byKeywords = await this.repository.searchByKeywords(place, query, { also, limit: CANDIDATES, filter })
     const memories = fuse(byMeaning ?? [], byKeywords).slice(0, limit)
     return {
       mode: byMeaning ? 'meaning' : 'keywords',
@@ -32,7 +32,7 @@ export class Search {
   }
 
   /** Returns null if the provider fails: keyword search still works. */
-  private async byMeaning(userId: string, query: string): Promise<Memory[] | null> {
+  private async byMeaning(place: Place, query: string, filter: SearchFilter): Promise<Memory[] | null> {
     let vector: number[] | undefined
     try {
       ;[vector] = await this.embeddings.generate([query], 'query')
@@ -41,7 +41,7 @@ export class Search {
     }
     if (!vector) return null
     const { model, minSimilarity, minShareOfBest } = this.embeddings
-    return this.repository.searchByMeaning(userId, { vector, model, minSimilarity, minShareOfBest, limit: CANDIDATES })
+    return this.repository.searchByMeaning(place, { vector, model, minSimilarity, minShareOfBest, limit: CANDIDATES, filter })
   }
 }
 

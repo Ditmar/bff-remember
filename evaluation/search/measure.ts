@@ -55,7 +55,7 @@ try {
     for (const [index, [name, text, details]] of notes[language].entries()) {
       const id = randomUUID()
       names.set(id, name)
-      await repository.create(createMemory(id, userId, { text, ...details, language }, new Date(Date.now() - index * 1000)))
+      await repository.create(createMemory(id, { userId, spaceId: userId }, { text, ...details, language }, new Date(Date.now() - index * 1000)))
     }
     accounts.set(language, { userId, names })
   }
@@ -65,7 +65,7 @@ try {
     for (const language of ['es', 'en'] as const) {
       const { userId, names } = accounts.get(language)!
       for (const question of questions[language].filter((each) => each.set === wanted)) {
-        const { results } = await search.find(userId, question.text, LIMIT)
+        const { results } = await search.find({ userId, spaceId: userId }, question.text, LIMIT)
         rows.push({ ...question, shown: results.map(({ memory }) => names.get(memory.id)!) })
       }
     }

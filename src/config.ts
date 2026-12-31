@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { priceOf } from './adapters/ai/prices.ts'
 import { flagNames, type FlagValues, variableOf } from './domain/flags.ts'
 
 const optional = z
@@ -25,6 +26,37 @@ const schema = z
     PHOTOS_ACCESS_KEY_ID: optional,
     PHOTOS_SECRET_ACCESS_KEY: optional,
     PHOTOS_REGION: z.string().default('auto'),
+    // `openai`: any AI with its "chat completions" API.
+    AI_PROVIDER: z.enum(['openai', 'anthropic']).default('openai'),
+    AI_PROVIDER_API_URL: z.url().optional().or(z.literal('').transform(() => undefined)),
+    AI_PROVIDER_API_KEY: optional,
+    AI_PROVIDER_DEFAULT_MODEL: z.string().default('gpt-6-luna'),
+    AI_TRANSCRIPTION_URL: z.url().default('https://api.openai.com/v1/audio/transcriptions'),
+    AI_TRANSCRIPTION_MODEL: z.string().default('gpt-transcribe'),
+    // USD per minute. https://developers.openai.com/api/docs/models/gpt-transcribe, read on 2026-12-30.
+    AI_TRANSCRIPTION_PRICE: z.coerce.number().positive().default(0.0045),
+    // What the agent can use for each message, at most.
+    AGENT_MAX_STEPS: z.coerce.number().int().min(1).max(20).default(8),
+    AGENT_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(50).default(14),
+    AGENT_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(300).default(60),
+    AGENT_TASK_BUDGET_USD: z.coerce.number().min(0).default(0.02),
+    // What goes with each new message, and how long a conversation is kept.
+    CHAT_CONTEXT_MESSAGES: z.coerce.number().int().min(0).max(30).default(8),
+    CHAT_CONTEXT_MINUTES: z.coerce.number().int().min(1).max(1_440).default(60),
+    CHAT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3_650).default(90),
+    PUSH: z.enum(['none', 'expo']).default('none'),
+    EXPO_ACCESS_TOKEN: optional,
+    // Of a PDF or an audio.
+    DOCUMENT_MAX_MB: z.coerce.number().int().min(1).max(25).default(10),
+    DOCUMENT_MAX_PAGES: z.coerce.number().int().min(1).default(30),
+    DOCUMENT_MAX_SECONDS: z.coerce.number().int().min(1).default(300),
+    AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).default(5),
+    // USD per million tokens: input, cached input and output. Only for a model that is not in src/adapters/ai/prices.ts.
+    AI_PRICE: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v.split(',').map(Number) : undefined))
+      .refine((v) => !v || (v.length === 3 && v.every((n) => n >= 0)), 'Write three prices: 0.10,0.01,0.50'),
     WEB_ORIGINS: z
       .string()
       .default('')
@@ -44,6 +76,11 @@ const schema = z
       c.PHOTOS_ENDPOINT !== undefined && new URL(c.PHOTOS_ENDPOINT).pathname !== '/',
       'PHOTOS_ENDPOINT',
       'Leave the bucket out of it: https://<account id>.r2.cloudflarestorage.com, and the bucket in PHOTOS_BUCKET',
+    )
+    reject(
+      c.AI_PROVIDER_API_KEY !== undefined && !c.AI_PRICE && !priceOf(c.AI_PROVIDER_DEFAULT_MODEL),
+      'AI_PRICE',
+      'The price of that model is not known, and without it there is no budget',
     )
     // Login codes must not end up in production logs.
     reject(c.APP_ENV === 'production' && c.EMAIL === 'console', 'EMAIL', 'Use smtp in production, or none if the server cannot send email')

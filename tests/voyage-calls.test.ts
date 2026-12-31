@@ -20,6 +20,8 @@ function countVoyage() {
 async function useList(env: Record<string, string>) {
   const inputs = countVoyage()
   const api = await startApi({}, { EMBEDDINGS: 'voyage', VOYAGE_API_KEY: 'made-up', ...env })
+  // The day the note is written: the API refuses a to-do in the past.
+  api.clock.now = new Date('2026-12-28T14:00:00.000Z')
   try {
     // Notes of other tests are indexed first.
     await api.indexer.drain()

@@ -22,7 +22,7 @@ Interactive documentation: <http://localhost:3333/docs>. In development, login c
 | --- | --- |
 | `npm test` | Runs the tests on an embedded Postgres; Docker is not needed |
 | `npm run typecheck` | Checks the types |
-| `npx tsx tests/local-api.ts` | Starts the API with suggestions on and an embedded Postgres, to try the app without Docker or keys. Everything is lost on closing it |
+| `npx tsx tests/local-api.ts` | Starts the API with suggestions and households on and an embedded Postgres, to try the app without Docker or keys. Everything is lost on closing it |
 | `npm run db:migrate -- --name change` | Creates a migration after editing `prisma/schema.prisma` |
 | `npm run db:studio` | Browses the data |
 | `npm run flags` | Lists the feature flags, or changes one |
@@ -41,6 +41,26 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `DELETE /v1/auth/sessions/current` | Sign out |
 | `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
+| `POST /v1/memories/:id/facts/:factId/confirm` · `/reject` | Say whether something read in a memory is right |
+| `PUT/DELETE /v1/memories/:id/documents/:fileId` | Add or remove a PDF or an audio |
+| `GET /v1/memories/:id/files/:fileId/text` | What is written or said in a photo or a document |
+| `POST /v1/memories/:id/files/:fileId/read` | Read it again, if it could not be read |
+| `GET /v1/loans` | What is lent and borrowed, and what has to be asked |
+| `GET/POST /v1/aliases`, `DELETE /v1/aliases/:id` | Other names that a person uses for someone or something |
+| `GET`, `POST /v1/spaces` | The spaces of the person: the personal one, households and organizations. Create a household or an organization |
+| `GET`, `PATCH /v1/spaces/:id` | Who is in it, and change its name |
+| `PATCH`, `DELETE /v1/spaces/:id/members/:userId` | Change what someone can do or what they are called; take them out, or leave |
+| `POST /v1/spaces/:id/invitations`, `DELETE …/:invitationId` | Invite an email, or change your mind |
+| `GET /v1/invitations`, `POST /v1/invitations/:id/accept` and `/decline` | The invitations that the person got |
+| `POST /v1/memories/:id/move` | To another space, or for other people |
+| `POST /v1/memories/:id/facts` | Something that a person knows of a thing, such as when it was bought |
+| `GET`, `PATCH /v1/spaces/:id/company` | How a company works: settings, permissions and departments |
+| `GET`, `POST`, `DELETE /v1/chat/messages` | Talk with the assistant. See [Channels](#channels) |
+| `/v1/spaces/:id/customers/:customerId/simulator` | Try a conversation with a customer. Only for tests |
+| `/v1/actions`, `/:id/confirm`, `/:id/cancel` | What an AI asked to write. See [Tools and MCP](#tools-and-mcp) |
+| `/v1/spaces/:id/departments`, `/products`, `/customers`, `/customers/:id/messages`, `/deals` | What it has. See [Companies](#companies) |
+| `GET /v1/spaces/:id/follow-ups`, `/report` | What needs attention, and what was sold |
+| `GET /v1/things` | The things of a space, with their warranty and all their memories |
 | `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `dateFrom` and `dateTo` for everything of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
 | `POST /v1/memories/:id/complete` and `/reopen` | Complete or reopen a to-do |
@@ -60,6 +80,78 @@ What the app needs to know:
 - When editing, send the `updatedAt` you last received. A 409 means it changed on another device: load it again.
 - A memory can have a list (`checklist`), and a to-do can have a date without a time (`task.hasTime: false`). See [Lists and dates without a time](#lists-and-dates-without-a-time).
 - Photos are sent one at a time, as the raw image (`Content-Type: image/jpeg`, `png` or `webp`), with an `id` made in the app too. Each memory returns them in `photos`, oldest first, each with a `url` that works for an hour.
+
+## Spaces
+
+Each memory is in one space: the personal one of someone, a household or an organization. `POST /memories`, `GET /memories` and `POST /search` take a `spaceId`, and use the personal one without it, so apps from before spaces work as always. A space that the person is not in is the same as one that does not exist: 404.
+
+- The personal space has the id of the person. The database creates it with the account, and nobody else can enter it.
+- In a household or an organization, `audience` says who sees a memory: everyone, some members or nobody else, and until when. Only who wrote it can change it. Being the owner of the space does not let anyone read what is private.
+- What each role can do is in one table, `src/domain/permissions.ts`. The use cases ask it to answer 403, and every query asks it again (`src/adapters/persistence/access.ts`), so that leaving a space or losing a role works at once. A test fails if a query of memories does not.
+- Sharing needs a verified email. The database checks it.
+- Households are made and joined only from the app, while the `households` flag is on. An invitation is for an email, lasts 7 days, and is not sent by the API: the person sees it on signing in.
+- A household always has an owner. Whoever leaves takes what they had not shared with everyone: it goes to their personal space. The rest stays. The last one takes everything of theirs, and the household is deleted.
+- The things of a space have no table: they are its memories, put together by item, product and aliases, as the person who asks can see them. One is listed when some memory of it has a document or says when it was bought, its warranty, brand, model or serial number, so a note about where the keys are is not a thing of the house. Who can see the end of a warranty is warned once, 30 days before.
+- A server from before spaces works with the migrated database. To undo the migration anyway, see `prisma/rollback`.
+
+## Companies
+
+An organization is a space with customers, products and orders, while the `companies` flag is on. There is one program for all trades: what changes from one to another is in its settings (`src/domain/company.ts`): currency, time zone, what it writes down of each order (up to 8 `fields`, such as the plate of a car) and after how long something needs attention.
+
+- **Permissions**: `see_all`, `sell`, `confirm`, `products`, `reports` and `delete`. Each company can change them for each role, except for the owners and administrators. Without `see_all`, a person only knows of the customers they look after; `customersOf` in `access.ts` is in every query. They are read in each request, so a change works at once. What everyone can see but is about a customer is also hidden from who can't see that customer: the database keeps it in `memberships.sees_all`.
+- **Customers are never members.** `fromCustomer` says who said something, and `recordedBy` which employee wrote it down.
+- **A request, a quote and an order are one deal** that goes on: `request` → `quoted` → `agreed` → `delivered`, or `lost`. To be agreed, someone has to say how the customer confirmed it, or choose their message. After that its lines don't change. `deal_events` keeps all that happened, and nothing edits it.
+- **Amounts are text**, such as `"1250.50"`, worked out with whole numbers (`src/domain/money.ts`). Currencies are never added together.
+- **Reading an order** (`src/domain/order-reader.ts`) uses rules, in Spanish and English, and creates nothing: a person decides.
+- **Follow-ups** are worked out each time from what the person can see. Nothing is ever sent to a customer.
+- A memory can have a `customerId`: that is how a company keeps commitments, with their dates, warnings and documents.
+
+## Facts and jobs
+
+The words of a memory are what the person said, and nothing changes them. What someone reads in them, or in a photo or a document, is a fact (`src/domain/fact.ts`), with where it was read, how sure it is and its status: `extracted` and `inferred` are proposals, and only a person makes one `confirmed` or `rejected`. Reading again replaces the proposals of that source and never what a person decided; what was read in words that have changed is refused. `conflicts` names the kinds with several values when only one can be right.
+
+Work for later goes in the `jobs` table, written in the same statement as what causes it (`Memories.create(…, jobs)`). To add a kind, give it a handler with `jobs.on(kind, handler)` in `composition.ts`:
+
+- It can run more than once, so twice has to be the same as once.
+- If it works for a person (`userId`), it checks again what they can do when it runs, with `memories.getTo`.
+- Its payload has ids, never words of people. Only the type of an error is kept.
+- It is tried 8 times, each later than the one before. Then `failed_at` is set and it stays in the table; asking for the same `key` again starts it over.
+
+Indexing keeps its own queue in the columns of `memories`, because its work is the memory itself.
+
+### Reading notes
+
+With the `factReading` flag on, each note is read in the background. First with rules (`src/domain/loans.ts`), that know the usual ways of saying a loan and need nobody. What they don't understand goes to the AI, if there is a key: only the text of that note and its day. Its answer is not trusted: every datum needs an exact quote of the note, and what the quote doesn't back is dropped.
+
+What is still lent is worked out each time, from the notes that the person can see. So deleting or correcting a note is enough, and nobody learns of a private one. A name that can be of two people is asked, never chosen.
+
+`application/` only knows the `AiProvider` port. To add an AI, write its adapter in `src/adapters/ai` and choose it in `composition.ts`. All the calls go through `Ai`, which keeps the most that each can cost aside before making it, so the budget is never passed, and writes in `ai_calls` what it cost, without any words.
+
+`npx tsx evaluation/reading/measure.ts --spend` measures it with the real AI. It costs a part of a cent and stops at 5 USD in all.
+
+### Reading files
+
+With the `documents` flag on, a memory can have PDF and audio, in the same private storage as the photos. They are opened in a thread apart (`src/adapters/files`), with a limit of time and memory, because anyone can make a file. With `factReading` on, photos and documents are read in the background, in two steps:
+
+1. What is written or said. A PDF with text needs no AI. Photos and scanned PDF are copied by the AI, and audio by the transcriber. It is kept in `file_readings`, so it is never paid for twice.
+2. The data in it, as in a note: only with an exact quote, and with its page. An audio is read as a note that was said.
+
+A blurry photo is `illegible`: it is asked for again, never guessed. What was read goes with the file, except what a person confirmed. Limits: `DOCUMENT_MAX_MB`, `DOCUMENT_MAX_PAGES`, `DOCUMENT_MAX_SECONDS`.
+
+### Warning the phones
+
+A phone schedules the reminders of what is only its owner's, also without a connection. The server only warns of what is in shared spaces, so nobody is warned twice. It needs `PUSH=expo` and the `serverNotifications` flag, that is off by default.
+
+- `PUT /v1/devices/current` registers the phone of the session: `token`, `platform`, `timeZone`, `language` and `showsContent`. `DELETE` forgets it, and so does the end of the session.
+- In a household, whoever can see the memory is warned. In an organization, its author and the people it was shared with.
+- Without a time, at nine in the morning of each person. More than two hours late, it isn't sent.
+- A locked phone shows none of the words, unless its owner asks for them (`showsContent`).
+- Whether it still has to be sent is checked right before: something done, deleted or no longer shared warns nobody.
+- Expo may get the same one twice if its answer is lost. `collapseId` and `tag` make the phone show only one.
+
+### Changing the search model
+
+Each vector has the name of its model, and only those of the model in use are compared. So, to change it: measure the new one with `evaluation/search` and set its `VOYAGE_MIN_SIMILARITY`; then change `VOYAGE_MODEL` and restart. Everything is indexed again by itself; meanwhile, what is not ready is found by its words. Going back is the same, and indexes everything again. A model with a size other than 1024 needs a migration of the column first.
 
 ## Architecture
 
@@ -196,6 +288,41 @@ They are kept in a bucket that speaks the S3 API: Cloudflare R2, whose downloads
 Each memory takes up to 4 photos of up to 5 MB. The API checks that the bytes are an image, whatever the `Content-Type` says. A photo sent again with the same `id` is not stored twice.
 
 Deleting a photo, a memory or the account deletes its files in the background: the database keeps a list, so a file is not lost if the bucket is down; it is tried again later.
+
+## Tools and MCP
+
+What an AI can do is a catalogue in `src/application/tools`: it uses the same services as the API and knows neither MCP nor any AI. `Toolbox.call(principal, name, args)` is the only way in. Each time it enters the space again, so whoever left stops seeing at once, and refuses the arguments that the tool doesn't declare. Who asks and in which space come from the session, never from the arguments. A tool is written once and appears everywhere.
+
+Those that write (`save_memory`, `create_reminder`, `update_memory`) go through `Actions`. Each request is written down in the table `actions` before it is done, with a key from whoever asks: the same key is the same request, done once, also with several servers or after one stops halfway. What others will see, or what replaces something, waits up to ten minutes for the person, who says yes in `POST /v1/actions/:id/confirm` with the `fingerprint` of what they saw. No tool can do that. When an action is over, its words are deleted and the record stays.
+
+`src/adapters/mcp` only translates the catalogue to the Model Context Protocol, in `/v1/mcp` (with `?spaceId=` for a household or an organization), while the `mcp` flag is on. It needs the access token of a person, keeps nothing between requests and is private: opening it to others needs its own sign-in.
+
+A test fails if `src/domain` or `src/application` import anything but `zod` and Node.
+
+## The assistant
+
+While the `agent` flag is on, `Assistant.answer` (`src/application/agent`) answers what a person writes. `routeOf` (`src/domain/assistant/route.ts`) sends what is clear to the tools, without an AI: saving something, a list, a contact, a reminder with a date that the phone read, what is pending, and a question with only one match. The rest goes to `Agent`, that works with the tools within the `AGENT_` limits. If there is no AI, no budget or it falls, questions are searched and nothing is written.
+
+It can't say that something was saved unless a tool did it: `written` has what really happened. `ai_calls` keeps what each step cost, with the id of the message in `task_id`.
+
+One message can't make more than three changes, and a question isn't answered without having looked. `npx tsx evaluation/agent/run.ts` compares the rules, the AI and both with 200 invented cases; `--spend` lets it call the real AI (about 0.02 USD each time, 5 USD in all). Tune only with the `tuning` half: `--set final` shows only totals.
+
+`Conversations` (`src/application/conversations.ts`) keeps what is said, apart for each person, space and channel. With a new message go the latest ones (`CHAT_CONTEXT_MESSAGES`, `CHAT_CONTEXT_MINUTES`) and the memories that they were about, read again: there is no summary. What was said of a memory that is deleted, or that they can't see any more, is erased or hidden, and never goes to the AI. All is deleted after `CHAT_RETENTION_DAYS`. `npx tsx evaluation/agent/talk.ts --spend` holds a few conversations with the real AI.
+
+**To add an AI**, write an `AiProvider` in `src/adapters/ai`, choose it in `chooseAi` (`src/composition.ts`), add its price, and add it to `dialects` in `tests/ai-adapters.test.ts`: all of them pass the same tests. OpenAI and Claude are there.
+
+## Channels
+
+A channel is how a message comes in and goes out. `src/domain/channel.ts` has what all of them share: the content (text, a button or a file), the buttons, and how far a message got. The assistant and the companies don't know which one it is.
+
+- **With the assistant**: an adapter turns what arrives into `Incoming` and calls `Chat.receive`. The one there is, `src/adapters/http/chat-routes.ts`, is the chat of the app. The same `id` is answered once; while it is being answered, 202 `busy`. Only text and buttons are answered today: to a file, the assistant says that it can't open it yet.
+- **With the customers of a company**: `CustomerChannel` in `ports.ts` sends, and has its limits (`src/domain/channel-limits.ts`). `CustomerChat` keeps what arrives once and in the order in which it was written, refuses what the channel would refuse, and never lets a delivery go back. An answer is only proposed: a person sends it.
+
+The only `CustomerChannel` is `SimulatedChannel`, that sends nothing. It is behind the `companySimulator` flag, off by default and only for tests, with the limits that WhatsApp had on 2026-12-31. What is written there has `channel: "simulator"`, and `DELETE` takes it all away.
+
+`ReplyProposer` writes the proposal. The AI has no tools there and only gets that customer, their orders, the conversation and the prices. If it writes a number that is not in them, the one of the rules is used.
+
+To try everything without WhatsApp, `npx tsx tests/local-api.ts` turns it all on with a database that is thrown away. With `--ai` it also uses the AI of `.env`, up to 0.25 USD each time.
 
 ## Search
 

@@ -10,15 +10,92 @@ datasource db {
 }
 
 model User {
-  id              String    @id @default(uuid()) @db.Uuid
-  email           String    @unique
+  id              String            @id @default(uuid()) @db.Uuid
+  email           String            @unique
   /// When the person proved that the email is theirs, with a code. Null if they never did.
-  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  emailVerifiedAt DateTime?         @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions        Session[]
   memories        Memory[]
+  memberships     Membership[]
+  createdSpaces   Space[]
+  sentInvitations Invitation[]
+  resolvedFacts   MemoryFact[]
+  aiCalls         AiCall[]
+  devices         Device[]
+  notifications   Notification[]
+  jobs            Job[]
+  customers       Customer[]
+  recorded        CustomerMessage[]
+  createdDeals    Deal[]
+  dealEvents      DealEvent[]
+  actions         Action[]
+  conversations   Conversation[]
 
   @@map("users")
+}
+
+/// Where memories are. The database gives everyone a personal one, with the id of
+/// the person, and deletes those left without members: see the migration.
+model Space {
+  id            String         @id @db.Uuid
+  /// personal, household or organization.
+  kind          String
+  /// Null only for the personal one.
+  name          String?
+  createdBy     String?        @map("created_by") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  creator       User?          @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  members       Membership[]
+  invitations   Invitation[]
+  memories      Memory[]
+  company       Company?
+  departments   Department[]
+  products      Product[]
+  customers     Customer[]
+  actions       Action[]
+  conversations Conversation[]
+
+  @@map("spaces")
+}
+
+model Membership {
+  spaceId      String        @map("space_id") @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
+  /// See Role in src/domain/space.ts.
+  role         String
+  /// What the others call them.
+  name         String?
+  departmentId String?       @map("department_id") @db.Uuid
+  /// Whether they see the customers that others look after. The database keeps it, from the role and the permissions of the company.
+  seesAll      Boolean       @default(true) @map("sees_all")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  space        Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shares       MemoryShare[]
+  aliases      Alias[]
+  department   Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@id([spaceId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// It is deleted when it is accepted or declined.
+model Invitation {
+  id        String   @id @db.Uuid
+  spaceId   String   @map("space_id") @db.Uuid
+  email     String
+  role      String
+  invitedBy String?  @map("invited_by") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  inviter   User?    @relation(fields: [invitedBy], references: [id], onDelete: SetNull)
+
+  @@unique([spaceId, email])
+  @@index([email])
+  @@map("invitations")
 }
 
 /// Only the flags changed from their default, which is in src/domain/flags.ts.
@@ -56,6 +133,7 @@ model Session {
   expiresAt           DateTime  @map("expires_at") @db.Timestamptz(3)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device              Device?
 
   @@index([userId])
   @@map("sessions")
@@ -63,7 +141,10 @@ model Session {
 
 model Memory {
   id               String    @id @db.Uuid
+  /// Who wrote it.
   userId           String    @map("user_id") @db.Uuid
+  /// Without one, the database uses the personal space of who wrote it.
+  spaceId          String    @map("space_id") @db.Uuid
   text             String
   person           String?
   place            String?
@@ -76,6 +157,16 @@ model Memory {
   /// The date its words mention, only to find it: it is not a to-do. Without a time, as in dueAt.
   mentionedAt      DateTime? @map("mentioned_at") @db.Timestamptz(3)
   mentionedHasTime Boolean   @default(true) @map("mentioned_has_time")
+  /// space, selected or private. Who wrote it always sees it.
+  visibility       String    @default("space")
+  /// From then on, only who wrote it sees it.
+  sharedUntil      DateTime? @map("shared_until") @db.Timestamptz(3)
+  /// The customer of a company that it is about. Always of the same space.
+  customerId       String?   @map("customer_id") @db.Uuid
+  /// app, or the channel it came by.
+  source           String    @default("app")
+  /// The one of the message in that channel. The same message never makes two memories.
+  sourceId         String?   @map("source_id")
   /// ISO 639 code, such as "es". Null for memories saved before the app sent it.
   language         String?
   createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
@@ -89,12 +180,35 @@ model Memory {
   indexAttempts  Int                          @default(0) @map("index_attempts")
   nextIndexAt    DateTime                     @map("next_index_at") @db.Timestamptz(3)
   user           User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space          Space                        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  customer       Customer?                    @relation(fields: [customerId], references: [id], onDelete: SetNull)
   photos         Photo[]
   checklist      ChecklistItem[]
+  shares         MemoryShare[]
+  facts          MemoryFact[]
+  documents      Document[]
+  readings       FileReading[]
+  notifications  Notification[]
 
+  @@unique([userId, source, sourceId])
   @@index([userId, createdAt, id])
+  @@index([spaceId, createdAt, id])
   @@index([embeddingModel, nextIndexAt])
+  @@index([customerId])
   @@map("memories")
+}
+
+/// Who sees a memory with the visibility `selected`. It goes with the membership.
+model MemoryShare {
+  memoryId   String     @map("memory_id") @db.Uuid
+  spaceId    String     @map("space_id") @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  memory     Memory     @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([memoryId, userId])
+  @@index([spaceId, userId])
+  @@map("memory_shares")
 }
 
 model ChecklistItem {
@@ -132,4 +246,421 @@ model PhotoDeletion {
 
   @@index([nextAttemptAt])
   @@map("photo_deletions")
+}
+
+/// What was read in a memory, or in its files, with where. See src/domain/fact.ts.
+model MemoryFact {
+  id         String    @id @db.Uuid
+  memoryId   String    @map("memory_id") @db.Uuid
+  kind       String
+  value      String
+  /// The parts of the value: LoanData.
+  data       Json?
+  /// What was read, when a person put it right.
+  readValue  String?   @map("read_value")
+  /// extracted, inferred, confirmed or rejected.
+  status     String
+  confidence Float?    @db.Real
+  /// text, photo, document, audio or person: said by someone, without a paper.
+  source     String
+  sourceId   String?   @map("source_id") @db.Uuid
+  page       Int?
+  quote      String?
+  extractor  String
+  /// The one of the memory when it was read.
+  revision   Int
+  resolvedBy String?   @map("resolved_by") @db.Uuid
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(3)
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+  memory     Memory    @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  resolver   User?     @relation(fields: [resolvedBy], references: [id], onDelete: SetNull)
+
+  @@index([memoryId])
+  @@index([sourceId])
+  @@map("memory_facts")
+}
+
+/// Work for later. It has ids, never the words of people.
+model Job {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind      String
+  /// The same work is never there twice.
+  key       String
+  payload   Json
+  /// For whom it works. It goes with the account.
+  userId    String?   @map("user_id") @db.Uuid
+  /// Grows when it is asked for again.
+  version   Int       @default(1)
+  attempts  Int       @default(0)
+  runAt     DateTime  @map("run_at") @db.Timestamptz(3)
+  /// Set when it will not be tried again.
+  failedAt  DateTime? @map("failed_at") @db.Timestamptz(3)
+  error     String?
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([kind, key])
+  @@index([runAt])
+  @@map("jobs")
+}
+
+/// What each call to an AI cost. It has no words of people.
+model AiCall {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String?  @map("user_id") @db.Uuid
+  purpose      String
+  model        String
+  /// started, done or failed.
+  status       String   @default("started")
+  inputTokens  Int?     @map("input_tokens")
+  cachedTokens Int?     @map("cached_tokens")
+  outputTokens Int?     @map("output_tokens")
+  /// Until it ends, the most it can be.
+  costUsd      Decimal  @map("cost_usd") @db.Decimal(12, 8)
+  durationMs   Int?     @map("duration_ms")
+  /// The message that the agent was answering, and the number of the call for it.
+  taskId       String?  @map("task_id") @db.Uuid
+  step         Int?
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId])
+  @@index([taskId])
+  @@map("ai_calls")
+}
+
+/// Another name that someone uses for a person or a thing. Only they see it.
+model Alias {
+  id         String     @id @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  spaceId    String     @map("space_id") @db.Uuid
+  /// person or thing.
+  kind       String
+  alias      String
+  name       String
+  membership Membership @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@unique([userId, spaceId, kind, alias])
+  @@map("aliases")
+}
+
+/// A PDF or an audio. Deleting the row queues the file for deletion, as with photos.
+model Document {
+  id          String   @id @db.Uuid
+  memoryId    String   @map("memory_id") @db.Uuid
+  key         String   @unique
+  name        String?
+  contentType String   @map("content_type")
+  size        Int
+  pages       Int?
+  seconds     Int?
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+  memory      Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@index([memoryId, createdAt])
+  @@map("documents")
+}
+
+/// What was read in a photo or a document. A trigger deletes it with the file.
+model FileReading {
+  fileId    String   @id @map("file_id") @db.Uuid
+  memoryId  String   @map("memory_id") @db.Uuid
+  /// waiting, done or failed.
+  status    String
+  /// See ReadingProblem in src/domain/document.ts.
+  reason    String?
+  /// Page[]: what is written or said. Kept so that it is not paid for twice.
+  text      Json?
+  version   String?
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  memory    Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@index([memoryId])
+  @@map("file_readings")
+}
+
+/// The phone of a session. Signing out forgets it.
+model Device {
+  sessionId    String   @id @map("session_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  pushToken    String   @unique @map("push_token")
+  platform     String
+  timeZone     String   @map("time_zone")
+  language     String
+  showsContent Boolean  @default(false) @map("shows_content")
+  updatedAt    DateTime @map("updated_at") @db.Timestamptz(3)
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("devices")
+}
+
+/// What a person was warned about. It has no words.
+model Notification {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  memoryId   String     @map("memory_id") @db.Uuid
+  kind       String
+  /// Nobody is warned twice of the same.
+  key        String
+  createdAt  DateTime   @map("created_at") @db.Timestamptz(3)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memory     Memory     @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  deliveries Delivery[]
+
+  @@unique([userId, key])
+  @@index([memoryId])
+  @@map("notifications")
+}
+
+/// Each phone it was sent to.
+model Delivery {
+  notificationId String       @map("notification_id") @db.Uuid
+  pushToken      String       @map("push_token")
+  /// To ask the push service how it went.
+  ticket         String?
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, pushToken])
+  @@map("deliveries")
+}
+
+/// How an organization works. Without a row, as in src/domain/company.ts.
+model Company {
+  spaceId     String @id @map("space_id") @db.Uuid
+  /// CompanySettings and PermissionTable: only what was changed.
+  settings    Json   @default("{}")
+  permissions Json   @default("{}")
+  space       Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@map("companies")
+}
+
+model Department {
+  id      String       @id @db.Uuid
+  spaceId String       @map("space_id") @db.Uuid
+  name    String
+  space   Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  members Membership[]
+
+  @@index([spaceId])
+  @@map("departments")
+}
+
+/// A product or a service.
+model Product {
+  id         String     @id @db.Uuid
+  spaceId    String     @map("space_id") @db.Uuid
+  name       String
+  unitPrice  Decimal?   @map("unit_price") @db.Decimal(16, 4)
+  currency   String
+  /// It is no longer sold. The orders that have it stay.
+  archivedAt DateTime?  @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime   @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime   @map("updated_at") @db.Timestamptz(3)
+  space      Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  lines      DealLine[]
+
+  @@index([spaceId])
+  @@map("products")
+}
+
+/// Someone who buys. They have no account, and are never a member.
+model Customer {
+  id            String            @id @db.Uuid
+  spaceId       String            @map("space_id") @db.Uuid
+  name          String
+  /// As +59175732654 when it is valid.
+  phone         String?
+  email         String?
+  note          String?
+  /// Who looks after them. Always a member.
+  responsibleId String?           @map("responsible_id") @db.Uuid
+  createdAt     DateTime          @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @map("updated_at") @db.Timestamptz(3)
+  space         Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  responsible   User?             @relation(fields: [responsibleId], references: [id], onDelete: SetNull)
+  messages      CustomerMessage[]
+  deals         Deal[]
+  memories      Memory[]
+
+  @@unique([spaceId, phone])
+  @@index([responsibleId])
+  @@map("customers")
+}
+
+/// What was said with a customer. `fromCustomer` says who wrote it; `recordedBy`, which employee wrote it down.
+model CustomerMessage {
+  id           String      @id @db.Uuid
+  customerId   String      @map("customer_id") @db.Uuid
+  fromCustomer Boolean     @map("from_customer")
+  text         String
+  at           DateTime    @db.Timestamptz(3)
+  /// manual, or the channel it came by.
+  channel      String      @default("manual")
+  recordedBy   String?     @map("recorded_by") @db.Uuid
+  /// Of what was sent by a channel: sent, delivered, read or failed.
+  delivery     String?
+  buttons      String[]    @default([])
+  /// To know which is first of two with the same time.
+  arrival      BigInt      @default(autoincrement())
+  customer     Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  recorder     User?       @relation(fields: [recordedBy], references: [id], onDelete: SetNull)
+  deals        Deal[]
+  proves       DealEvent[]
+
+  @@index([customerId, at])
+  @@map("customer_messages")
+}
+
+/// A request, a quote and an order are the same one as it goes on: see src/domain/deal.ts.
+model Deal {
+  id         String           @id @db.Uuid
+  customerId String           @map("customer_id") @db.Uuid
+  status     String           @default("request")
+  statusAt   DateTime         @map("status_at") @db.Timestamptz(3)
+  currency   String
+  deliveryOn DateTime?        @map("delivery_on") @db.Date
+  paymentOn  DateTime?        @map("payment_on") @db.Date
+  paidAt     DateTime?        @map("paid_at") @db.Timestamptz(3)
+  note       String?
+  details    Json             @default("{}")
+  messageId  String?          @map("message_id") @db.Uuid
+  createdBy  String?          @map("created_by") @db.Uuid
+  createdAt  DateTime         @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @map("updated_at") @db.Timestamptz(3)
+  customer   Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  message    CustomerMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  creator    User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  lines      DealLine[]
+  events     DealEvent[]
+
+  @@index([customerId])
+  @@map("deals")
+}
+
+model DealLine {
+  dealId      String   @map("deal_id") @db.Uuid
+  position    Int
+  productId   String?  @map("product_id") @db.Uuid
+  description String
+  quantity    Decimal  @db.Decimal(14, 3)
+  unitPrice   Decimal? @map("unit_price") @db.Decimal(16, 4)
+  deal        Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@id([dealId, position])
+  @@index([productId])
+  @@map("deal_lines")
+}
+
+/// What happened with it. Nothing changes these.
+model DealEvent {
+  id        String           @id @db.Uuid
+  dealId    String           @map("deal_id") @db.Uuid
+  kind      String
+  from      String?          @map("from_status")
+  to        String?          @map("to_status")
+  by        String?          @map("by_user") @db.Uuid
+  at        DateTime         @db.Timestamptz(3)
+  note      String?
+  messageId String?          @map("message_id") @db.Uuid
+  deal      Deal             @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  author    User?            @relation(fields: [by], references: [id], onDelete: SetNull)
+  message   CustomerMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([dealId, at])
+  @@map("deal_events")
+}
+
+/// What an AI asked to write, and how it ended. When it is over it has no words of people.
+model Action {
+  id                String    @id @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  spaceId           String    @map("space_id") @db.Uuid
+  tool              String
+  /// The same request has the same one.
+  key               String
+  origin            String
+  requestHash       String    @map("request_hash")
+  args              Json?
+  /// What the person sees before saying yes.
+  proposal          Json?
+  /// The updated_at of the memory that it changes.
+  version           DateTime? @db.Timestamptz(3)
+  /// proposed, accepted, done, failed, cancelled or expired.
+  status            String
+  needsConfirmation Boolean   @map("needs_confirmation")
+  error             String?
+  /// It can be of one that no longer exists.
+  memoryId          String?   @map("memory_id") @db.Uuid
+  createdAt         DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  confirmedAt       DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  /// Whoever does it has it until then.
+  claimedUntil      DateTime? @map("claimed_until") @db.Timestamptz(3)
+  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(3)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId, createdAt])
+  @@index([spaceId])
+  @@map("actions")
+}
+
+/// What a person and the assistant say to each other, in one space and by one channel.
+model Conversation {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  spaceId   String        @map("space_id") @db.Uuid
+  /// app. Others will come.
+  channel   String
+  createdAt DateTime      @map("created_at") @db.Timestamptz(3)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space     Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+
+  @@unique([userId, spaceId, channel])
+  @@index([spaceId])
+  @@map("conversations")
+}
+
+model ChatMessage {
+  /// The one of a person is made by whoever sends it: the same one is answered once.
+  id             String          @id @db.Uuid
+  conversationId String          @map("conversation_id") @db.Uuid
+  /// person or assistant.
+  author         String
+  text           String
+  at             DateTime        @db.Timestamptz(3)
+  replyTo        String?         @unique @map("reply_to") @db.Uuid
+  /// How it was answered and what was written. Without words.
+  reply          Json?
+  /// Someone is answering it until then.
+  claimedUntil   DateTime?       @map("claimed_until") @db.Timestamptz(3)
+  /// A trigger takes its words away when a memory that it tells is deleted.
+  isErased       Boolean         @default(false) @map("is_erased")
+  conversation   Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  references     ChatReference[]
+
+  @@index([conversationId, at, id])
+  @@map("chat_messages")
+}
+
+/// The memories that were looked at to say something. They may no longer exist.
+model ChatReference {
+  messageId String      @map("message_id") @db.Uuid
+  memoryId  String      @map("memory_id") @db.Uuid
+  /// The updated_at of the memory then.
+  version   DateTime    @db.Timestamptz(3)
+  /// The message tells what it says, or may do.
+  isShown   Boolean     @map("is_shown")
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, memoryId])
+  @@index([memoryId])
+  @@map("chat_references")
 }

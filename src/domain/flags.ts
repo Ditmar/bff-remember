@@ -32,6 +32,47 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'After saving a memory, the app offers what can be done with it, such as creating a contact. The person always confirms it.',
   },
+  serverNotifications: {
+    enabled: false,
+    sentToApp: true,
+    description: 'The server warns the phones of what is due in shared spaces. The personal reminders are always of the phone. It is always off on a server with PUSH=none.',
+  },
+  households: {
+    enabled: false,
+    sentToApp: true,
+    description: 'People can create households, invite others and accept invitations. The app hides them while it is off, and nothing is deleted.',
+  },
+  companies: {
+    enabled: false,
+    sentToApp: true,
+    description: 'People can create organizations, with their customers, products and orders. The app hides them while it is off, and nothing is deleted.',
+  },
+  documents: {
+    enabled: false,
+    sentToApp: true,
+    description: 'People can add PDF and audio to their memories. It is always off on a server without a photo storage (PHOTOS_BUCKET).',
+  },
+  factReading: {
+    enabled: false,
+    sentToApp: true,
+    description:
+      'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it, also in its photos and documents. The text and the files are then sent to that AI. It is a proposal until a person confirms it.',
+  },
+  agent: {
+    enabled: false,
+    sentToApp: true,
+    description: 'People can write to an assistant that answers and saves for them. What the rules understand costs nothing; the rest goes to an AI, if there is one.',
+  },
+  companySimulator: {
+    enabled: false,
+    sentToApp: true,
+    description: 'Only to try it: in a company, someone writes as if they were a customer and the company sees what it would propose to answer. Nothing is sent to anyone. If the server has an AI, what is written goes to it. It needs `companies`.',
+  },
+  mcp: {
+    enabled: false,
+    sentToApp: false,
+    description: 'An AI can use the tools of Recuerda through MCP, in /v1/mcp, with the session of a person. It is private: only for the agents of Recuerda and to try them.',
+  },
 } as const satisfies Record<string, FlagDefinition>
 
 export type Flag = keyof typeof flagDefinitions

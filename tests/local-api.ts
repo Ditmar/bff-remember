@@ -1,16 +1,18 @@
 /**
  * The real server, `src/main.ts`, ready to try the app against it without
  * Docker, keys, email or a real photo storage. Everything is lost on closing it.
- *   npx tsx tests/local-api.ts          on port 3333, with suggestions
+ *   npx tsx tests/local-api.ts          on port 3333, with suggestions, households and companies
  *   npx tsx tests/local-api.ts --off    without them
- * It never reads .env. The login codes are printed in the terminal.
+ *   npx tsx tests/local-api.ts --ai     the assistant also uses the AI of .env. It costs money: 0.25 USD at most each time
+ * Without --ai it never reads .env, and with it only what starts with AI_PROVIDER. The login codes are printed in the terminal.
  */
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
-import { parseArgs } from 'node:util'
+import { parseArgs, parseEnv } from 'node:util'
 import { startDatabase } from './database.ts'
 
 interface Options {
@@ -19,12 +21,19 @@ interface Options {
   suggestions?: boolean
   /** Whether the app is told to send the date that the words mention. It is by default. */
   mentionedDates?: boolean
+  /** Households, documents and reading what memories say, without any AI. */
+  households?: boolean
+  companies?: boolean
+  /** The chat with the assistant. Without `ai`, only with the rules. */
+  agent?: boolean
+  /** Variables of a real AI. Nothing is sent to any without them. */
+  ai?: Record<string, string>
   webOrigins?: string
   /** The folder of the API, if it is another version of it. */
   root?: string
 }
 
-export async function startLocalApi({ port = 0, suggestions = true, mentionedDates = true, webOrigins = '', root = join(import.meta.dirname, '..') }: Options = {}) {
+export async function startLocalApi({ port = 0, suggestions = true, mentionedDates = true, households = false, companies = false, agent = false, ai = {}, webOrigins = '', root = join(import.meta.dirname, '..') }: Options = {}) {
   const database = await startDatabase(root)
   const storage = await startPhotoStorage()
   const usedPort = port || (await freePort())
@@ -48,6 +57,11 @@ export async function startLocalApi({ port = 0, suggestions = true, mentionedDat
       PHOTOS_SECRET_ACCESS_KEY: 'made-up',
       // An API from before this flag does not start with its variable.
       ...(suggestions && { FLAG_SUGGESTIONS: 'on' }),
+      ...(households && { FLAG_HOUSEHOLDS: 'on', FLAG_DOCUMENTS: 'on', FLAG_FACT_READING: 'on' }),
+      ...(companies && { FLAG_COMPANIES: 'on' }),
+      ...(companies && agent && { FLAG_COMPANY_SIMULATOR: 'on' }),
+      ...(agent && { FLAG_AGENT: 'on' }),
+      ...ai,
       ...(!mentionedDates && { FLAG_MENTIONED_DATES: 'off' }),
     },
   })
@@ -116,11 +130,18 @@ async function untilReady(url: string, child: ChildProcess): Promise<void> {
   throw new Error('Not ready')
 }
 
+/** Of .env, only what the AI needs. The database is new each time, so the budget is for each time too. */
+function aiOfEnv(): Record<string, string> {
+  const env = parseEnv(readFileSync(join(import.meta.dirname, '..', '.env'), 'utf8'))
+  const used = Object.entries(env).filter((entry): entry is [string, string] => entry[0].startsWith('AI_PROVIDER') && Boolean(entry[1]))
+  return { ...Object.fromEntries(used), AI_MONTHLY_BUDGET_USD: '0.25' }
+}
+
 if (process.argv[1] === import.meta.filename) {
   const { values } = parseArgs({
-    options: { off: { type: 'boolean' }, port: { type: 'string', default: '3333' }, origins: { type: 'string', default: 'http://localhost:8081' }, root: { type: 'string' } },
+    options: { off: { type: 'boolean' }, ai: { type: 'boolean' }, port: { type: 'string', default: '3333' }, origins: { type: 'string', default: 'http://localhost:8081' }, root: { type: 'string' } },
   })
-  const api = await startLocalApi({ port: Number(values.port), suggestions: !values.off, webOrigins: values.origins, ...(values.root && { root: values.root }) })
+  const api = await startLocalApi({ port: Number(values.port), suggestions: !values.off, households: !values.off, companies: !values.off, agent: !values.off, ...(values.ai && { ai: aiOfEnv() }), webOrigins: values.origins, ...(values.root && { root: values.root }) })
   console.log(`Ready on ${api.url}. Press Ctrl+C to close it.`)
   let written = 0
   const timer = setInterval(() => {

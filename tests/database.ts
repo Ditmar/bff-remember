@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { vector } from '@electric-sql/pglite-pgvector'
 import { PGLiteSocketServer } from '@electric-sql/pglite-socket'
 import type { TestProject } from 'vitest/node'
+import { oneAtATime } from './one-at-a-time.ts'
 
 declare module 'vitest' {
   export interface ProvidedContext {
@@ -22,12 +23,14 @@ export async function startDatabase(root = ROOT): Promise<{ url: string; close: 
   const db = await PGlite.create({ extensions: { vector } })
   const server = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1', maxConnections: 50 })
   await server.start()
-  const port = server.getServerConn().split(':').at(-1)
+  const proxy = await oneAtATime(Number(server.getServerConn().split(':').at(-1)))
+  const { port } = proxy
   const url = `postgresql://postgres:postgres@127.0.0.1:${port}/postgres?sslmode=disable`
   await migrate(url, root)
   return {
     url,
     async close() {
+      await proxy.close()
       await server.stop()
       await db.close()
     },

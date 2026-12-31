@@ -320,7 +320,8 @@ test('the new migrations keep the date and the time of the memories from before'
 
   for (const name of names.filter(isNew)) await run(name)
   const after = await db.query<{ id: string; due_at: Date | null }>('SELECT * FROM memories ORDER BY id')
-  expect(after.rows).toEqual(before.rows.map((row) => ({ ...row, due_has_time: true, mentioned_at: null, mentioned_has_time: true })))
+  // Later migrations can add more columns.
+  expect(after.rows).toMatchObject(before.rows.map((row) => ({ ...row, due_has_time: true, mentioned_at: null, mentioned_has_time: true })))
   expect(after.rows.find(({ id }) => id === dated)?.due_at?.toISOString()).toBe(dueAt)
   // A server from before can still save.
   await db.query(insert, [randomUUID(), user, dueAt, START.toISOString()])

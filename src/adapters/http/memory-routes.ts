@@ -1,13 +1,14 @@
-import type { FastifyPluginAsync } from 'fastify'
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { AppError } from '../../domain/errors.ts'
+import { sayableKinds } from '../../domain/fact.ts'
 import type { Memory } from '../../domain/memory.ts'
 import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
 import { identityOf, requireIdentity } from './identity.ts'
 import {
-  errorOutput, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
-  suggestionsOutput, words,
+  audience, date, errorOutput, factValue, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
+  searchFilter, spaceId, suggestionsOutput, words,
 } from './schemas.ts'
 import type { Services } from './server.ts'
 
@@ -15,10 +16,11 @@ const base = { tags: ['memories'], security: [{ token: [] }] }
 const params = z.object({ id: z.uuid().toLowerCase() })
 const oneMemory = { 200: memoryOutput, '4xx': errorOutput }
 const itemParams = z.object({ id: z.uuid().toLowerCase(), itemId: z.uuid().toLowerCase() })
+const factParams = z.object({ id: z.uuid().toLowerCase(), factId: z.uuid().toLowerCase() })
 const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
-export function memoryRoutes({ memories, search, identity, photos, suggester }: Services): FastifyPluginAsync {
-  const show = (memory: Memory) => present(memory, photos.urlOf)
+export function memoryRoutes({ documents, facts, memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
+  const show = (memory: Memory, req: FastifyRequest) => present(memory, identityOf(req).id, photos.urlOf, documents.urlOf)
   return async (root) => {
     requireIdentity(root, identity)
     // Photos arrive as they are, not inside JSON.
@@ -46,8 +48,9 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
         },
       },
       async (req) => {
-        const page = await memories.list(identityOf(req).id, req.query)
-        return { ...page, items: await Promise.all(page.items.map(show)) }
+        const { spaceId, ...filter } = req.query
+        const page = await memories.list(await spaces.enter(identityOf(req).id, spaceId), filter)
+        return { ...page, items: await Promise.all(page.items.map((memory) => show(memory, req))) }
       },
     )
 
@@ -62,19 +65,19 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
         },
       },
       async (req, res) => {
-        const { id, region, ...input } = req.body
-        const { memory, isNew } = await memories.create(identityOf(req).id, input, id)
+        const { id, region, spaceId, ...input } = req.body
+        const { memory, isNew } = await memories.create(await spaces.enter(identityOf(req).id, spaceId), input, id)
         const proposed = await suggester.propose(memory, input.text, region)
         // With another shape the answer would be a 500, and the memory is already saved.
         const checked = proposed && suggestionsOutput.safeParse(proposed)
         if (checked?.error) req.log.error({ error: checked.error.name }, 'Could not send the suggestions for a note')
-        const saved = await show(memory)
+        const saved = await show(memory, req)
         return res.status(isNew ? 201 : 200).send(checked?.success ? { ...saved, suggestions: checked.data } : saved)
       },
     )
 
     app.get('/memories/:id', { schema: { ...base, params, response: oneMemory } }, async (req) =>
-      show(await memories.get(identityOf(req).id, req.params.id)),
+      show(await memories.get(identityOf(req).id, req.params.id), req),
     )
 
     app.patch(
@@ -82,7 +85,7 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
       { schema: { ...base, params, body: memoryChanges, response: oneMemory } },
       async (req) => {
         const { updatedAt, ...changes } = req.body
-        return show(await memories.edit(identityOf(req).id, req.params.id, changes, updatedAt))
+        return show(await memories.edit(identityOf(req).id, req.params.id, changes, updatedAt), req)
       },
     )
 
@@ -91,9 +94,44 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
       return res.status(204).send()
     })
 
+    app.post(
+      '/memories/:id/move',
+      {
+        schema: {
+          ...base,
+          summary: 'Take it to another space, with its photos and all it has. Only who wrote it can, and those who saw it in the other one no longer do',
+          params,
+          body: z.strictObject({ spaceId, audience, updatedAt: date.describe('As last received') }),
+          response: oneMemory,
+        },
+      },
+      async (req) => {
+        const { id: userId } = identityOf(req)
+        const to = await spaces.enter(userId, req.body.spaceId)
+        return show(await memories.move(userId, req.params.id, to, req.body.audience, req.body.updatedAt), req)
+      },
+    )
+
+    app.post(
+      '/memories/:id/facts',
+      {
+        schema: {
+          ...base,
+          summary: 'Say something of it by hand, such as when it was bought. It is certain, and takes the place of what was said before',
+          params,
+          body: z.strictObject({
+            kind: z.enum(sayableKinds),
+            value: factValue.describe('Days as 2026-12-30, `warranty_months` as 24, `total` as 1250.00 BOB'),
+          }),
+          response: oneMemory,
+        },
+      },
+      async (req) => show(await facts.say(identityOf(req).id, req.params.id, req.body.kind, req.body.value), req),
+    )
+
     for (const [action, completed] of [['complete', true], ['reopen', false]] as const) {
       app.post(`/memories/:id/${action}`, { schema: { ...base, params, response: oneMemory } }, async (req) =>
-        show(await memories.setCompleted(identityOf(req).id, req.params.id, completed)),
+        show(await memories.setCompleted(identityOf(req).id, req.params.id, completed), req),
       )
       app.post(
         `/memories/:id/checklist/:itemId/${action}`,
@@ -106,9 +144,29 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
           },
         },
         async (req) =>
-          show(await memories.setItemCompleted(identityOf(req).id, req.params.id, req.params.itemId, completed)),
+          show(await memories.setItemCompleted(identityOf(req).id, req.params.id, req.params.itemId, completed), req),
       )
     }
+
+    app.post(
+      '/memories/:id/facts/:factId/confirm',
+      {
+        schema: {
+          ...base,
+          summary: 'Say that something read in the memory is right, or put it right: with `value` or, in a loan, with `thing` and `person`. The words of the memory do not change',
+          params: factParams,
+          body: z.strictObject({ value: factValue.optional(), thing: factValue.optional(), person: factValue.optional() }).nullish(),
+          response: oneMemory,
+        },
+      },
+      async (req) => show(await facts.confirm(identityOf(req).id, req.params.id, req.params.factId, req.body ?? {}), req),
+    )
+
+    app.post(
+      '/memories/:id/facts/:factId/reject',
+      { schema: { ...base, summary: 'Say that it is wrong. It is not proposed again', params: factParams, response: oneMemory } },
+      async (req) => show(await facts.reject(identityOf(req).id, req.params.id, req.params.factId), req),
+    )
 
     app.put(
       '/memories/:id/photos/:photoId',
@@ -148,8 +206,10 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
           ...base,
           summary: 'Find memories by asking. Returns the original words, never a generated answer',
           body: z.strictObject({
+            spaceId,
             query: words.min(1, 'Write what you want to find.').max(500),
             limit: z.number().int().min(1).max(50).default(10),
+            filter: searchFilter,
           }),
           response: {
             200: z.object({
@@ -166,8 +226,8 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
         },
       },
       async (req) => {
-        const { mode, results } = await search.find(identityOf(req).id, req.body.query, req.body.limit)
-        const shown = await Promise.all(results.map(async (r) => ({ memory: await show(r.memory), highlights: r.highlights })))
+        const { mode, results } = await search.find(await spaces.enter(identityOf(req).id, req.body.spaceId), req.body.query, req.body.limit, req.body.filter)
+        const shown = await Promise.all(results.map(async (r) => ({ memory: await show(r.memory, req), highlights: r.highlights })))
         return { mode, results: shown }
       },
     )
