@@ -52,6 +52,8 @@ model Membership {
   userId    String        @map("user_id") @db.Uuid
   /// See Role in src/domain/space.ts.
   role      String
+  /// What the others call them.
+  name      String?
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   space     Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -239,7 +241,7 @@ model MemoryFact {
   /// extracted, inferred, confirmed or rejected.
   status     String
   confidence Float?    @db.Real
-  /// text, photo, document or audio.
+  /// text, photo, document, audio or person: said by someone, without a paper.
   source     String
   sourceId   String?   @map("source_id") @db.Uuid
   page       Int?

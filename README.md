@@ -22,7 +22,7 @@ Interactive documentation: <http://localhost:3333/docs>. In development, login c
 | --- | --- |
 | `npm test` | Runs the tests on an embedded Postgres; Docker is not needed |
 | `npm run typecheck` | Checks the types |
-| `npx tsx tests/local-api.ts` | Starts the API with suggestions on and an embedded Postgres, to try the app without Docker or keys. Everything is lost on closing it |
+| `npx tsx tests/local-api.ts` | Starts the API with suggestions and households on and an embedded Postgres, to try the app without Docker or keys. Everything is lost on closing it |
 | `npm run db:migrate -- --name change` | Creates a migration after editing `prisma/schema.prisma` |
 | `npm run db:studio` | Browses the data |
 | `npm run flags` | Lists the feature flags, or changes one |
@@ -47,7 +47,14 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `POST /v1/memories/:id/files/:fileId/read` | Read it again, if it could not be read |
 | `GET /v1/loans` | What is lent and borrowed, and what has to be asked |
 | `GET/POST /v1/aliases`, `DELETE /v1/aliases/:id` | Other names that a person uses for someone or something |
-| `GET /v1/spaces` | The spaces of the person: the personal one, households and organizations |
+| `GET`, `POST /v1/spaces` | The spaces of the person: the personal one, households and organizations. Create a household |
+| `GET`, `PATCH /v1/spaces/:id` | Who is in it, and change its name |
+| `PATCH`, `DELETE /v1/spaces/:id/members/:userId` | Change what someone can do or what they are called; take them out, or leave |
+| `POST /v1/spaces/:id/invitations`, `DELETE …/:invitationId` | Invite an email, or change your mind |
+| `GET /v1/invitations`, `POST /v1/invitations/:id/accept` and `/decline` | The invitations that the person got |
+| `POST /v1/memories/:id/move` | To another space, or for other people |
+| `POST /v1/memories/:id/facts` | Something that a person knows of a thing, such as when it was bought |
+| `GET /v1/things` | The things of a space, with their warranty and all their memories |
 | `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `dateFrom` and `dateTo` for everything of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
 | `POST /v1/memories/:id/complete` and `/reopen` | Complete or reopen a to-do |
@@ -76,7 +83,9 @@ Each memory is in one space: the personal one of someone, a household or an orga
 - In a household or an organization, `audience` says who sees a memory: everyone, some members or nobody else, and until when. Only who wrote it can change it. Being the owner of the space does not let anyone read what is private.
 - What each role can do is in one table, `src/domain/permissions.ts`. The use cases ask it to answer 403, and every query asks it again (`src/adapters/persistence/access.ts`), so that leaving a space or losing a role works at once. A test fails if a query of memories does not.
 - Sharing needs a verified email. The database checks it.
-- A space without members is deleted, with its memories.
+- Households are made and joined only from the app, while the `households` flag is on. An invitation is for an email, lasts 7 days, and is not sent by the API: the person sees it on signing in.
+- A household always has an owner. Whoever leaves takes what they had not shared with everyone: it goes to their personal space. The rest stays. The last one takes everything of theirs, and the household is deleted.
+- The things of a space have no table: they are its memories, put together by item, product and aliases, as the person who asks can see them. One is listed when some memory of it has a document or says when it was bought, its warranty, brand, model or serial number, so a note about where the keys are is not a thing of the house. Who can see the end of a warranty is warned once, 30 days before.
 - A server from before spaces works with the migrated database. To undo the migration anyway, see `prisma/rollback`.
 
 ## Facts and jobs

@@ -252,7 +252,9 @@ test('a personal memory says nothing of sharing, as before', async () => {
 
 test('no query of memories forgets who asks', () => {
   /** They work for nobody in particular, or only read what another one already allowed. */
-  const exempt = ['claim', 'complete', 'retryLater', 'find', 'replaceRead', 'toDomain', 'constructor', 'prisma-notifications.ts:add']
+  const exempt = ['claim', 'complete', 'retryLater', 'find', 'replaceRead', 'toDomain', 'constructor', 'prisma-notifications.ts:add',
+    // Someone leaves: it only moves what they wrote themselves, and `Members` decides who can do it.
+    'prisma-members.ts:change']
   const folder = new URL('../src/adapters/persistence/', import.meta.url)
   const touches = /\b(?:FROM|UPDATE|INTO|JOIN|USING)\s+(?:memories|photos|documents|checklist_items|memory_shares|memory_facts)\b|\.(?:memory|photo|document|checklistItem|memoryShare|memoryFact)\.\w+\(/
   const asks = /\b(?:visibleTo|isVisible|allows|canSaveIn|seenByMember)\(/

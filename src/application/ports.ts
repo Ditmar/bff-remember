@@ -4,9 +4,10 @@ import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
 import type { Alias, LoanNote } from '../domain/loans.ts'
 import type { Memory, MemorySource } from '../domain/memory.ts'
-import type { Action } from '../domain/permissions.ts'
+import type { Group, GroupChange } from '../domain/member.ts'
+import type { Action, Audience, SharedKind } from '../domain/permissions.ts'
 import type { ImageType, Photo } from '../domain/photo.ts'
-import type { Space } from '../domain/space.ts'
+import type { Role, Space } from '../domain/space.ts'
 
 /*
  * Ports: what the application needs from the outside. Switching database,
@@ -80,6 +81,8 @@ export interface FactRepository {
    * confirmed. False, without writing, if the memory changed since `revision`.
    */
   replaceRead(memoryId: string, revision: number, source: Pick<FactSource, 'type' | 'id'>, facts: NewFact[]): Promise<boolean>
+  /** One that a person says. Nothing is written if they can't edit the memory. */
+  say(userId: string, memoryId: string, id: string, fact: Pick<Fact, 'kind' | 'value'>): Promise<void>
   /** `right`: what it should say, if it was wrong. False if it isn't there or the person can't edit the memory. */
   resolve(
     userId: string,
@@ -189,6 +192,32 @@ export interface SpaceRepository {
   areMembers(spaceId: string, userIds: string[]): Promise<boolean>
 }
 
+export interface ReceivedInvitation {
+  id: string
+  spaceId: string
+  kind: SharedKind
+  spaceName: string
+  role: Role
+  /** Their name there or, without one, their email. Null if they are gone. */
+  invitedBy: string | null
+  expiresAt: Date
+}
+
+export interface MemberRepository {
+  /** Whether someone proved to own the email of that account. */
+  isVerified(userId: string): Promise<boolean>
+  /** False, without writing, if the id is taken. */
+  create(space: { id: string; kind: SharedKind; name: string }, owner: { userId: string; name: string | null }, now: Date): Promise<boolean>
+  group(spaceId: string, now: Date): Promise<Group>
+  received(email: string, now: Date): Promise<ReceivedInvitation[]>
+  /**
+   * Nobody else changes that space between what `decide` gets and what it answers. If it
+   * throws, nothing is written. With `remove`, the notes that nobody else would see
+   * go to the personal space of who wrote them.
+   */
+  change(spaceId: string, now: Date, decide: (group: Group) => GroupChange[]): Promise<void>
+}
+
 /**
  * Every method takes who asks, and checks in the same query that they can see the
  * memory and do that with it: having been able to a moment ago is not enough.
@@ -197,6 +226,10 @@ export interface MemoryRepository {
   /** Returns false, without writing, if the id already exists or its author can't save in the space. The jobs are written with it. */
   create(memory: Memory, jobs?: NewJob[]): Promise<boolean>
   get(userId: string, id: string): Promise<Memory | null>
+  /** Those that have an item, a document or something known of a thing, the newest first. */
+  aboutThings(place: Place): Promise<Memory[]>
+  /** To another space of who wrote it, where they can write. False if it changed since `readAt` or they can't. */
+  move(userId: string, id: string, to: { spaceId: string; audience: Audience }, readAt: Date, now: Date): Promise<boolean>
   /** The one that the person already saved from that message. */
   findBySource(userId: string, source: MemorySource): Promise<Memory | null>
   list(place: Place, filter: MemoryFilter): Promise<Page<Memory>>
@@ -402,9 +435,11 @@ export interface DeviceRepository {
 export interface NotificationRepository {
   /** What is to be done around now in shared spaces, for each person who can see it, has to know and has a phone. */
   due(now: Date): Promise<{ memoryId: string; userId: string; dueAt: Date; hasTime: boolean; timeZone: string }[]>
+  /** Each household or personal space where something says that there is a warranty, for each person with a phone who can see it. */
+  withWarranties(now: Date): Promise<(Place & { timeZone: string })[]>
   /** Those that were already there are left out. Each new one has its job. Returns how many are new. */
   add(notifications: { userId: string; memoryId: string; kind: string; key: string }[], jobKind: string, now: Date): Promise<number>
-  find(id: string): Promise<{ userId: string; memoryId: string; kind: string; createdAt: Date } | null>
+  find(id: string): Promise<{ userId: string; memoryId: string; kind: string; key: string; createdAt: Date } | null>
   /** Those with a session, that did not get it yet. */
   phones(userId: string, notificationId: string, now: Date): Promise<Pick<Device, 'token' | 'language' | 'showsContent'>[]>
   sent(notificationId: string, deliveries: { token: string; ticket: string }[], checkKind: string, checkAt: Date): Promise<void>

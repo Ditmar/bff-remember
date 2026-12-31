@@ -11,7 +11,7 @@ import {
   type MemoryChanges,
   type MemoryInput,
 } from '../domain/memory.ts'
-import { type Action, type Audience, can, canWrite } from '../domain/permissions.ts'
+import { type Action, type Audience, can, canWrite, EVERYONE } from '../domain/permissions.ts'
 import type { Changed, Clock, MemoryFilter, MemoryRepository, NewJob, Page, Place } from './ports.ts'
 import type { Entered, Spaces } from './spaces.ts'
 
@@ -81,6 +81,17 @@ export class Memories {
     if (!reindex) return edited
     this.notify()
     return { ...edited, facts: withoutText(edited.facts), revision: edited.revision + 1, indexed: false }
+  }
+
+  /** Only who wrote it takes it to another of their spaces, with all it has. Those who could see it there don't any more. */
+  async move(userId: string, id: string, to: Entered, audience: Audience = EVERYONE, seenAt: Date): Promise<Memory> {
+    const { memory } = await this.getTo('edit', userId, id)
+    if (memory.userId !== userId) throw forbidden('Only who wrote it can move it.')
+    if (!canWrite(to.space)) throw forbidden('You can only read in this space.')
+    if (audience !== EVERYONE) await this.checkAudience(to, audience)
+    if (memory.spaceId === to.spaceId) return to.space.kind === 'personal' ? memory : this.edit(userId, id, { audience }, seenAt)
+    if (!(await this.repository.move(userId, id, { spaceId: to.spaceId, audience }, seenAt, this.clock()))) throw changedElsewhere()
+    return this.get(userId, id)
   }
 
   async setCompleted(userId: string, id: string, completed: boolean): Promise<Memory> {

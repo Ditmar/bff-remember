@@ -1,4 +1,5 @@
 import type { Language } from './language.ts'
+import { plain, thingKey } from './names.ts'
 
 /**
  * `lent`: it left the house. `borrowed`: it came in. `returned`: what was lent is
@@ -57,11 +58,6 @@ export const showLoan = ({ thing, person }: Pick<LoanData, 'thing' | 'person'>):
 /** "him" is who was named before, if it was not long ago. */
 const RECENT = 24 * 60 * 60_000
 
-const plain = (text: string): string =>
-  text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-const LEADING = /^(?:el|la|los|las|un|una|unos|unas|mi|mis|su|sus|tu|tus|nuestro|nuestra|nuestros|nuestras|the|a|an|my|our|his|her|their|your)\s+/
-/** "Mi taladro" and "el taladro" are the same one. */
-const thingKey = (thing: string): string => plain(thing).replace(LEADING, '')
 const wordsIn = (some: string, all: string): boolean => {
   const others = new Set(all.split(' '))
   return some.split(' ').every((word) => others.has(word))

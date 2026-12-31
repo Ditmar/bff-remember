@@ -2,11 +2,12 @@ import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { AppError } from '../../domain/errors.ts'
+import { sayableKinds } from '../../domain/fact.ts'
 import type { Memory } from '../../domain/memory.ts'
 import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
 import { identityOf, requireIdentity } from './identity.ts'
 import {
-  errorOutput, factValue, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
+  audience, date, errorOutput, factValue, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
   searchFilter, spaceId, suggestionsOutput, words,
 } from './schemas.ts'
 import type { Services } from './server.ts'
@@ -92,6 +93,41 @@ export function memoryRoutes({ documents, facts, memories, search, identity, pho
       await memories.delete(identityOf(req).id, req.params.id)
       return res.status(204).send()
     })
+
+    app.post(
+      '/memories/:id/move',
+      {
+        schema: {
+          ...base,
+          summary: 'Take it to another space, with its photos and all it has. Only who wrote it can, and those who saw it in the other one no longer do',
+          params,
+          body: z.strictObject({ spaceId, audience, updatedAt: date.describe('As last received') }),
+          response: oneMemory,
+        },
+      },
+      async (req) => {
+        const { id: userId } = identityOf(req)
+        const to = await spaces.enter(userId, req.body.spaceId)
+        return show(await memories.move(userId, req.params.id, to, req.body.audience, req.body.updatedAt), req)
+      },
+    )
+
+    app.post(
+      '/memories/:id/facts',
+      {
+        schema: {
+          ...base,
+          summary: 'Say something of it by hand, such as when it was bought. It is certain, and takes the place of what was said before',
+          params,
+          body: z.strictObject({
+            kind: z.enum(sayableKinds),
+            value: factValue.describe('Days as 2026-12-30, `warranty_months` as 24, `total` as 1250.00 BOB'),
+          }),
+          response: oneMemory,
+        },
+      },
+      async (req) => show(await facts.say(identityOf(req).id, req.params.id, req.body.kind, req.body.value), req),
+    )
 
     for (const [action, completed] of [['complete', true], ['reopen', false]] as const) {
       app.post(`/memories/:id/${action}`, { schema: { ...base, params, response: oneMemory } }, async (req) =>

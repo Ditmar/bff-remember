@@ -20,6 +20,7 @@ import { PrismaFlags } from './adapters/persistence/prisma-flags.ts'
 import { PrismaJobs } from './adapters/persistence/prisma-jobs.ts'
 import { PrismaLoans } from './adapters/persistence/prisma-loans.ts'
 import { PrismaNotifications } from './adapters/persistence/prisma-notifications.ts'
+import { PrismaMembers } from './adapters/persistence/prisma-members.ts'
 import { PrismaPhotos } from './adapters/persistence/prisma-photos.ts'
 import { PrismaIdentity } from './adapters/persistence/prisma-identity.ts'
 import { PrismaMemories } from './adapters/persistence/prisma-memories.ts'
@@ -36,6 +37,7 @@ import { Indexer } from './application/indexer.ts'
 import { Intents } from './application/intents.ts'
 import { Jobs } from './application/jobs.ts'
 import { Loans } from './application/loans.ts'
+import { Members } from './application/members.ts'
 import { Memories } from './application/memories.ts'
 import { CHECK, Notifier, SEND } from './application/notifier.ts'
 import { PhotoCleaner } from './application/photo-cleaner.ts'
@@ -46,6 +48,7 @@ import type {
 import { READ_MEMORY, Reader } from './application/reader.ts'
 import { Search } from './application/search.ts'
 import { Spaces } from './application/spaces.ts'
+import { Things } from './application/things.ts'
 import { Suggester } from './application/suggestions.ts'
 import type { Config } from './config.ts'
 
@@ -120,7 +123,9 @@ export async function compose(
   const limits = { bytes: config.DOCUMENT_MAX_MB * 1024 * 1024, pages: config.DOCUMENT_MAX_PAGES, seconds: config.DOCUMENT_MAX_SECONDS }
   const facts = new Facts(factRepository, memories)
   const notifications = new PrismaNotifications(db)
-  const notifier = new Notifier(notifications, repository, push, flags, jobs, logger, clock)
+  const loanRepository = new PrismaLoans(db, clock)
+  const things = new Things(repository, loanRepository)
+  const notifier = new Notifier(notifications, repository, things, push, flags, jobs, logger, clock)
   jobs.on(SEND, notifier.send)
   jobs.on(CHECK, notifier.check)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, flags, logger, clock)
@@ -130,7 +135,9 @@ export async function compose(
       auth,
       devices: new Devices(notifications, clock),
       facts,
-      loans: new Loans(new PrismaLoans(db, clock)),
+      loans: new Loans(loanRepository),
+      members: new Members(spaces, new PrismaMembers(db), flags, notify, clock),
+      things,
       identity: auth,
       flags,
       photos: new Photos(photoRepository, memories, photoRepository, photoStorage, flags, logger, notify, clock, fileReader.plan),

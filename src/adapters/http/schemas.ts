@@ -9,7 +9,7 @@ import { warrantyOf } from '../../domain/warranty.ts'
 
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
 
-const date = z.iso
+export const date = z.iso
   .datetime({ offset: true, error: 'Use a date with a time zone, like 2026-11-12T14:30:00-04:00.' })
   .transform((v) => new Date(v))
   .refine((d) => d.getUTCFullYear() < 3000, 'Choose an earlier date.')
@@ -104,7 +104,7 @@ const mentionedDate = z
     'The date that the words mention, such as "tomorrow", calculated on the phone. Without a time, `at` is the last millisecond of that day. It creates nothing to do and no reminder. If it is missing when the text changes, the memory is left without one',
   )
 
-const audience = z
+export const audience = z
   .strictObject({
     visibility: z.enum(['space', 'selected', 'private']),
     with: z.array(z.uuid().toLowerCase()).max(200).default([]).describe('Ids of members. Only with `selected`'),
@@ -181,6 +181,12 @@ export const photoOutput = z.object({
   reading: readingOutput,
 })
 
+export const warrantyOutput = z.object({
+  until: z.string().nullable().describe('The last day, as 2028-01-03. Calculated from the purchase if it is not written'),
+  certain: z.boolean().describe('false: show it as a proposal'),
+  missing: z.enum(['purchase_date']).nullable().describe('What has to be asked to know it'),
+})
+
 export const memoryOutput = z.object({
   id: z.string(),
   text: z.string(),
@@ -221,7 +227,7 @@ export const memoryOutput = z.object({
           .describe('`extracted`: it is written there. `inferred`: it follows from it. Only `confirmed` is certain: a person said so'),
         confidence: z.number().nullable().describe('From 0 to 1. null when nobody measured it'),
         source: z.object({
-          type: z.enum(['text', 'photo', 'document', 'audio']),
+          type: z.enum(['text', 'photo', 'document', 'audio', 'person']).describe('`person`: someone said it, and no paper does'),
           id: z.string().nullable().describe('The one of the file. null for the words of the memory'),
           page: z.number().nullable(),
           quote: z.string().nullable().describe('The exact words that say it'),
@@ -231,12 +237,7 @@ export const memoryOutput = z.object({
     .optional()
     .describe('What was read in it, with where. Missing if there is nothing'),
   documents: z.array(documentOutput).optional().describe('PDF and audio, the oldest first. Missing if there are none'),
-  warranty: z
-    .object({
-      until: z.string().nullable().describe('The last day, as 2028-01-03. Calculated from the purchase if it is not written'),
-      certain: z.boolean().describe('false: show it as a proposal'),
-      missing: z.enum(['purchase_date']).nullable().describe('What has to be asked to know it'),
-    })
+  warranty: warrantyOutput
     .optional()
     .describe('Missing if nothing says that there is one, or if what is said clashes: see `conflicts`'),
   conflicts: z.array(z.string()).optional().describe('Kinds of `facts` with several values when only one can be right: ask, never choose'),
@@ -303,13 +304,38 @@ export const sessionOutput = z.object({
 })
 
 const kinds = ['personal', 'household', 'organization'] as const satisfies SpaceKind[]
-const roles = ['owner', 'admin', 'manager', 'supervisor', 'member', 'seller', 'viewer'] as const satisfies Role[]
+export const roles = ['owner', 'admin', 'manager', 'supervisor', 'member', 'seller', 'viewer'] as const satisfies Role[]
 
 export const spaceOutput = z.object({
   id: z.string(),
   kind: z.enum(kinds),
   name: z.string().nullable().describe('null for the personal one'),
   role: z.enum(roles).describe('What the person can do in it'),
+})
+
+export const memberOutput = z.object({
+  userId: z.string(),
+  email: z.string(),
+  name: z.string().nullable().describe('What the others call them. null: show the email'),
+  role: z.enum(roles),
+  isYou: z.boolean(),
+})
+
+export const invitationOutput = z.object({ id: z.string(), email: z.string(), role: z.enum(roles), expiresAt: z.string() })
+
+export const spaceDetailOutput = spaceOutput.extend({
+  members: z.array(memberOutput).describe('The owners first, and the oldest'),
+  invitations: z.array(invitationOutput).describe('Not accepted yet. Only for those who can invite'),
+})
+
+export const receivedInvitationOutput = z.object({
+  id: z.string(),
+  spaceId: z.string(),
+  kind: z.enum(['household', 'organization']),
+  spaceName: z.string(),
+  role: z.enum(roles),
+  invitedBy: z.string().nullable(),
+  expiresAt: z.string(),
 })
 
 export const errorOutput = z.object({

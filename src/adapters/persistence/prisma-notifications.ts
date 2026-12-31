@@ -1,4 +1,5 @@
 import type { Device, DeviceRepository, NewJob, NotificationRepository } from '../../application/ports.ts'
+import { Prisma } from '../../generated/prisma/client.ts'
 import { seenByMember } from './access.ts'
 import { insertJobs } from './prisma-jobs.ts'
 import type { PrismaClient } from './prisma.ts'
@@ -30,15 +31,23 @@ export class PrismaNotifications implements NotificationRepository, DeviceReposi
       FROM memories m
       JOIN spaces s ON s.id = m.space_id AND s.kind <> 'personal'
       JOIN memberships ms ON ms.space_id = m.space_id
-      CROSS JOIN LATERAL (
-        SELECT d.time_zone FROM devices d JOIN sessions se ON se.id = d.session_id AND se.expires_at > ${now}::timestamptz
-        WHERE d.user_id = ms.user_id ORDER BY d.updated_at DESC LIMIT 1
-      ) d
+      ${phoneOf(now)}
       WHERE m.is_task AND m.completed_at IS NULL
         AND m.due_at > ${now}::timestamptz - interval '1 day' AND m.due_at < ${now}::timestamptz + interval '2 days'
         AND ${seenByMember(now)}
         -- At work, what everyone can see is not for everyone to do.
         AND (s.kind = 'household' OR m.user_id = ms.user_id OR m.visibility = 'selected')`
+  }
+
+  withWarranties(now: Date): ReturnType<NotificationRepository['withWarranties']> {
+    return this.db.$queryRaw`
+      SELECT DISTINCT ms.user_id AS "userId", ms.space_id AS "spaceId", d.time_zone AS "timeZone"
+      FROM memory_facts f
+      JOIN memories m ON m.id = f.memory_id
+      JOIN spaces s ON s.id = m.space_id AND s.kind <> 'organization'
+      JOIN memberships ms ON ms.space_id = m.space_id
+      ${phoneOf(now)}
+      WHERE f.kind IN ('warranty_until', 'warranty_months') AND f.status <> 'rejected' AND ${seenByMember(now)}`
   }
 
   async add(notifications: Parameters<NotificationRepository['add']>[0], jobKind: string, now: Date): Promise<number> {
@@ -60,7 +69,7 @@ export class PrismaNotifications implements NotificationRepository, DeviceReposi
   }
 
   async find(id: string): ReturnType<NotificationRepository['find']> {
-    return this.db.notification.findUnique({ where: { id }, select: { userId: true, memoryId: true, kind: true, createdAt: true } })
+    return this.db.notification.findUnique({ where: { id }, select: { userId: true, memoryId: true, kind: true, key: true, createdAt: true } })
   }
 
   async phones(userId: string, notificationId: string, now: Date): Promise<Pick<Device, 'token' | 'language' | 'showsContent'>[]> {
@@ -87,5 +96,12 @@ export class PrismaNotifications implements NotificationRepository, DeviceReposi
     await this.db.device.deleteMany({ where: { pushToken: { in: tokens } } })
   }
 }
+
+/** The last one that each member, `ms`, used. It says where they are. */
+const phoneOf = (now: Date) => Prisma.sql`
+  CROSS JOIN LATERAL (
+    SELECT d.time_zone FROM devices d JOIN sessions se ON se.id = d.session_id AND se.expires_at > ${now}::timestamptz
+    WHERE d.user_id = ms.user_id ORDER BY d.updated_at DESC LIMIT 1
+  ) d`
 
 const jobOf = (kind: string, id: string, runAt: Date): NewJob => ({ kind, key: id, payload: { id }, userId: null, runAt })

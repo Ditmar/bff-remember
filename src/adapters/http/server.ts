@@ -12,12 +12,14 @@ import type { Facts } from '../../application/facts.ts'
 import type { FileReader } from '../../application/file-reader.ts'
 import type { Flags } from '../../application/flags.ts'
 import type { Loans } from '../../application/loans.ts'
+import type { Members } from '../../application/members.ts'
 import type { Memories } from '../../application/memories.ts'
 import type { Photos } from '../../application/photos.ts'
 import type { IdentityProvider } from '../../application/ports.ts'
 import type { Search } from '../../application/search.ts'
 import type { Spaces } from '../../application/spaces.ts'
 import type { Suggester } from '../../application/suggestions.ts'
+import type { Things } from '../../application/things.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
 import { deviceRoutes } from './device-routes.ts'
@@ -26,6 +28,7 @@ import { flagRoutes } from './flag-routes.ts'
 import { loanRoutes } from './loan-routes.ts'
 import { memoryRoutes } from './memory-routes.ts'
 import { spaceRoutes } from './space-routes.ts'
+import { thingRoutes } from './thing-routes.ts'
 
 export interface Services {
   auth: Auth
@@ -36,11 +39,13 @@ export interface Services {
   identity: IdentityProvider
   flags: Flags
   loans: Loans
+  members: Members
   memories: Memories
   photos: Photos
   search: Search
   spaces: Spaces
   suggester: Suggester
+  things: Things
   /** Throws if the database does not respond. */
   checkHealth: () => Promise<void>
 }
@@ -90,5 +95,6 @@ export async function createServer(services: Services, options: ServerOptions): 
   await app.register(documentRoutes(services, options.maxDocumentBytes), { prefix: '/v1' })
   await app.register(deviceRoutes(services), { prefix: '/v1' })
   await app.register(loanRoutes(services), { prefix: '/v1' })
+  await app.register(thingRoutes(services), { prefix: '/v1' })
   return app
 }

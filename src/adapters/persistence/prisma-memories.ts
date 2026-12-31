@@ -19,6 +19,8 @@ const whole = {
   shares: { select: { userId: true }, orderBy: { userId: 'asc' } },
   facts: { orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] },
 } satisfies Prisma.MemoryInclude
+/** More than a house has. */
+const MOST_THINGS = 1_000
 type Row = Prisma.MemoryGetPayload<{ include: typeof whole }>
 
 /** The text search configuration of the language of `memory`, a code that may be null. */
@@ -64,6 +66,36 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   async get(userId: string, id: string): Promise<Memory | null> {
     const row = await this.db.memory.findFirst({ where: { id, ...visibleTo(userId, this.clock()) }, include: whole })
     return row && this.toDomain(row)
+  }
+
+  async aboutThings({ userId, spaceId }: Place): Promise<Memory[]> {
+    const rows = await this.db.memory.findMany({
+      where: {
+        ...visibleTo(userId, this.clock(), spaceId),
+        OR: [{ item: { not: null } }, { documents: { some: {} } }, { facts: { some: { kind: { not: 'loan' }, status: { not: 'rejected' } } } }],
+      },
+      include: whole,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: MOST_THINGS,
+    })
+    return rows.map((row) => this.toDomain(row))
+  }
+
+  async move(...[userId, id, { spaceId, audience }, readAt, now]: Parameters<MemoryRepository['move']>): Promise<boolean> {
+    return this.db.$transaction(async (tx) => {
+      const moved = await tx.$executeRaw`
+        UPDATE memories m SET space_id = ${spaceId}::uuid, visibility = ${audience.visibility}, shared_until = ${audience.until}::timestamptz,
+          updated_at = GREATEST(${now}::timestamptz, m.updated_at + interval '1 millisecond')
+        WHERE m.id = ${id}::uuid AND m.user_id = ${userId}::uuid AND m.updated_at = ${readAt}::timestamptz
+          AND ${allows('edit', userId, now)} AND ${canSaveIn(spaceId, userId)}`
+      if (moved === 0) return false
+      await tx.memoryShare.deleteMany({ where: { memoryId: id } })
+      await tx.$executeRaw`
+        INSERT INTO memory_shares (memory_id, space_id, user_id)
+        SELECT ${id}::uuid, ms.space_id, ms.user_id FROM memberships ms
+        WHERE ms.space_id = ${spaceId}::uuid AND ms.user_id = ANY (${audience.with}::uuid[])`
+      return true
+    })
   }
 
   async findBySource(userId: string, { type, id }: MemorySource): Promise<Memory | null> {

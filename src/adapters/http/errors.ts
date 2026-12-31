@@ -16,6 +16,7 @@ const STATUS: Record<ErrorCode, number> = {
   too_many_documents: 409,
   storage_failed: 502,
   forbidden: 403,
+  email_not_verified: 403,
   not_found: 404,
   conflict: 409,
   not_a_task: 409,

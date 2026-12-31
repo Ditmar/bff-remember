@@ -12,6 +12,7 @@ export type ErrorCode =
   | 'too_many_documents'
   | 'storage_failed'
   | 'forbidden'
+  | 'email_not_verified'
   | 'not_found'
   | 'conflict'
   | 'not_a_task'

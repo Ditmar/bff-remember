@@ -37,14 +37,19 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'The server warns the phones of what is due in shared spaces. The personal reminders are always of the phone. It is always off on a server with PUSH=none.',
   },
+  households: {
+    enabled: false,
+    sentToApp: true,
+    description: 'People can create households, invite others and accept invitations. The app hides them while it is off, and nothing is deleted.',
+  },
   documents: {
     enabled: false,
-    sentToApp: false,
+    sentToApp: true,
     description: 'People can add PDF and audio to their memories. It is always off on a server without a photo storage (PHOTOS_BUCKET).',
   },
   factReading: {
     enabled: false,
-    sentToApp: false,
+    sentToApp: true,
     description:
       'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it, also in its photos and documents. The text and the files are then sent to that AI. It is a proposal until a person confirms it.',
   },

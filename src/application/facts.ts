@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { AppError } from '../domain/errors.ts'
-import type { Fact } from '../domain/fact.ts'
+import { type Fact, isValidValue, knownFacts, sameFact, type SayableKind } from '../domain/fact.ts'
 import { type LoanData, showLoan } from '../domain/loans.ts'
 import type { Memory } from '../domain/memory.ts'
 import type { Memories } from './memories.ts'
@@ -28,6 +29,21 @@ export class Facts {
     return this.resolve(userId, memoryId, id, 'rejected')
   }
 
+  /** What someone knows and no paper says. The last thing said is what counts. */
+  async say(userId: string, memoryId: string, kind: SayableKind, value: string): Promise<Memory> {
+    checkValue(kind, value)
+    const { memory } = await this.memories.getTo('edit', userId, memoryId)
+    const known = knownFacts(memory.facts).filter((fact) => fact.kind === kind)
+    const same = known.find((fact) => sameFact(fact, { kind, value }))
+    if (!same) await this.repository.say(userId, memoryId, randomUUID(), { kind, value })
+    else if (same.status !== 'confirmed') await this.repository.resolve(userId, memoryId, same.id, 'confirmed')
+    // One that was right until now would clash with this one.
+    for (const { id, status } of known) {
+      if (id !== same?.id && status === 'confirmed') await this.repository.resolve(userId, memoryId, id, 'rejected')
+    }
+    return this.memories.get(userId, memoryId)
+  }
+
   private async resolve(userId: string, memoryId: string, id: string, status: 'confirmed' | 'rejected', right: Correction = {}): Promise<Memory> {
     const { memory } = await this.memories.getTo('edit', userId, memoryId)
     const fact = memory.facts.find((one) => one.id === id)
@@ -46,5 +62,11 @@ function corrected({ kind, data }: Fact, { value, thing, person }: Correction): 
     return { value: showLoan(right), data: right }
   }
   if (thing !== undefined || person !== undefined) throw new AppError('invalid_input', 'Only a loan has a thing and a person.')
-  return value === undefined ? undefined : { value, data: null }
+  if (value === undefined) return undefined
+  checkValue(kind, value)
+  return { value, data: null }
+}
+
+function checkValue(kind: string, value: string): void {
+  if (!isValidValue(kind, value)) throw new AppError('invalid_input', 'Check the information.', { value: 'It is not valid.' })
 }

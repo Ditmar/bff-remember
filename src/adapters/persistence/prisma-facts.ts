@@ -36,6 +36,14 @@ export class PrismaFacts implements FactRepository {
     return current.length === 1
   }
 
+  async say(userId: string, memoryId: string, id: string, { kind, value }: Pick<Fact, 'kind' | 'value'>): Promise<void> {
+    const now = this.clock()
+    await this.db.$executeRaw`
+      INSERT INTO memory_facts (id, memory_id, kind, value, status, source, extractor, revision, resolved_by, resolved_at, created_at)
+      SELECT ${id}::uuid, m.id, ${kind}, ${value}, 'confirmed', 'person', 'person', m.revision, ${userId}::uuid, ${now}::timestamptz, ${now}::timestamptz
+      FROM memories m WHERE m.id = ${memoryId}::uuid AND ${allows('edit', userId, now)}`
+  }
+
   async resolve(...[userId, memoryId, id, status, right]: Parameters<FactRepository['resolve']>): Promise<boolean> {
     const now = this.clock()
     // What was read stays, so that it is not proposed again.

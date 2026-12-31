@@ -26,7 +26,8 @@ export interface Fact {
 export type FactStatus = 'extracted' | 'inferred' | 'confirmed' | 'rejected'
 
 export interface FactSource {
-  type: 'text' | 'photo' | 'document' | 'audio'
+  /** `person`: someone said it, and no paper does. */
+  type: 'text' | 'photo' | 'document' | 'audio' | 'person'
   /** Of the file. Null for the words of the memory. */
   id: string | null
   page: number | null
@@ -46,6 +47,23 @@ export const withoutText = (facts: Fact[]): Fact[] =>
 
 /** What can be shown or used: a rejected one is only kept so that it is not proposed again. */
 export const knownFacts = (facts: Fact[]): Fact[] => facts.filter(({ status }) => status !== 'rejected')
+
+/** What a person can say of a thing by hand. */
+export const sayableKinds = ['purchase_date', 'warranty_until', 'warranty_months', 'total', 'store', 'brand', 'model', 'serial_number'] as const
+export type SayableKind = (typeof sayableKinds)[number]
+
+const isDay = (value: string): boolean => {
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null
+  return day !== null && !Number.isNaN(day.getTime()) && day.toISOString().startsWith(value)
+}
+
+/** Whether it can be kept as it is, so that nothing worked out from it breaks. */
+export function isValidValue(kind: string, value: string): boolean {
+  if (kind === 'purchase_date' || kind === 'warranty_until') return isDay(value)
+  if (kind === 'warranty_months') return /^[1-9]\d{0,2}$/.test(value)
+  if (kind === 'total') return /^\d{1,12}(\.\d{1,2})?( [A-Z]{3})?$/.test(value)
+  return value.trim() !== ''
+}
 
 /** Of these, a memory has one at most. */
 export const SINGLE_KINDS: ReadonlySet<string> = new Set(['purchase_date', 'warranty_until', 'warranty_months', 'total'])
