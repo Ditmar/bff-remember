@@ -6,7 +6,9 @@ import swaggerUi from '@fastify/swagger-ui'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import type { Auth } from '../../application/auth.ts'
+import type { Documents } from '../../application/documents.ts'
 import type { Facts } from '../../application/facts.ts'
+import type { FileReader } from '../../application/file-reader.ts'
 import type { Flags } from '../../application/flags.ts'
 import type { Loans } from '../../application/loans.ts'
 import type { Memories } from '../../application/memories.ts'
@@ -17,6 +19,7 @@ import type { Spaces } from '../../application/spaces.ts'
 import type { Suggester } from '../../application/suggestions.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
+import { documentRoutes } from './document-routes.ts'
 import { flagRoutes } from './flag-routes.ts'
 import { loanRoutes } from './loan-routes.ts'
 import { memoryRoutes } from './memory-routes.ts'
@@ -24,7 +27,9 @@ import { spaceRoutes } from './space-routes.ts'
 
 export interface Services {
   auth: Auth
+  documents: Documents
   facts: Facts
+  fileReader: FileReader
   identity: IdentityProvider
   flags: Flags
   loans: Loans
@@ -42,6 +47,7 @@ export interface ServerOptions {
   webOrigins: string[]
   trustedProxies: number
   docs: boolean
+  maxDocumentBytes: number
 }
 
 export async function createServer(services: Services, options: ServerOptions): Promise<FastifyInstance> {
@@ -78,6 +84,7 @@ export async function createServer(services: Services, options: ServerOptions): 
   await app.register(authRoutes(services), { prefix: '/v1' })
   await app.register(spaceRoutes(services), { prefix: '/v1' })
   await app.register(memoryRoutes(services), { prefix: '/v1' })
+  await app.register(documentRoutes(services, options.maxDocumentBytes), { prefix: '/v1' })
   await app.register(loanRoutes(services), { prefix: '/v1' })
   return app
 }

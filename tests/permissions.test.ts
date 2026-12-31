@@ -254,7 +254,7 @@ test('no query of memories forgets who asks', () => {
   /** They work for nobody in particular, or only read what another one already allowed. */
   const exempt = ['claim', 'complete', 'retryLater', 'find', 'replaceRead', 'toDomain', 'constructor']
   const folder = new URL('../src/adapters/persistence/', import.meta.url)
-  const touches = /\b(?:FROM|UPDATE|INTO|JOIN|USING)\s+(?:memories|photos|checklist_items|memory_shares|memory_facts)\b|\.(?:memory|photo|checklistItem|memoryShare|memoryFact)\.\w+\(/
+  const touches = /\b(?:FROM|UPDATE|INTO|JOIN|USING)\s+(?:memories|photos|documents|checklist_items|memory_shares|memory_facts)\b|\.(?:memory|photo|document|checklistItem|memoryShare|memoryFact)\.\w+\(/
   const asks = /\b(?:visibleTo|isVisible|allows|canSaveIn)\(/
   const checked: string[] = []
   for (const file of readdirSync(folder)) {

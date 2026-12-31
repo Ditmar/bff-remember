@@ -1,7 +1,8 @@
-import type { Clock, PhotoDeletionQueue, PhotoRepository } from '../../application/ports.ts'
+import type { Clock, NewJob, PhotoDeletionQueue, PhotoRepository } from '../../application/ports.ts'
 import type { ImageType, Photo } from '../../domain/photo.ts'
 import type { Prisma } from '../../generated/prisma/client.ts'
 import { allows, visibleTo } from './access.ts'
+import { waiting } from './prisma-documents.ts'
 import type { PrismaClient } from './prisma.ts'
 
 export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
@@ -23,20 +24,24 @@ export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
     return memory?._count.photos ?? null
   }
 
-  async add(userId: string, photo: Photo, max: number): Promise<'added' | 'taken' | 'full' | 'missing'> {
+  async add(userId: string, photo: Photo, max: number, jobs: NewJob[] = []): Promise<'added' | 'taken' | 'full' | 'missing'> {
     const [, inserted] = await this.db.$transaction([
       // One photo at a time per memory, so two at once can't go over the limit.
       this.db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${photo.memoryId}))`,
-      this.db.$executeRaw`
+      this.db.$queryRaw<{ id: string }[]>`
+        WITH saved AS (
         INSERT INTO photos (id, memory_id, key, content_type, size, created_at)
         SELECT ${photo.id}::uuid, m.id, ${photo.key}, ${photo.contentType}, ${photo.size}::int,
           ${photo.createdAt}::timestamptz
         FROM memories m
         WHERE m.id = ${photo.memoryId}::uuid AND ${allows('edit', userId, this.clock())}
           AND (SELECT count(*) FROM photos p WHERE p.memory_id = m.id) < ${max}::int
-        ON CONFLICT DO NOTHING`,
+        ON CONFLICT DO NOTHING
+        RETURNING id, memory_id
+        )${waiting(jobs, photo.createdAt)}
+        SELECT id FROM saved`,
     ])
-    if (inserted === 1) return 'added'
+    if (inserted.length === 1) return 'added'
     if (await this.db.photo.findUnique({ where: { id: photo.id }, select: { id: true } })) return 'taken'
     return (await this.count(userId, photo.memoryId)) === null ? 'missing' : 'full'
   }

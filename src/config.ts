@@ -30,6 +30,14 @@ const schema = z
     AI_PROVIDER_API_URL: z.url().default('https://api.openai.com/v1/chat/completions'),
     AI_PROVIDER_API_KEY: optional,
     AI_PROVIDER_DEFAULT_MODEL: z.string().default('gpt-6-luna'),
+    AI_TRANSCRIPTION_URL: z.url().default('https://api.openai.com/v1/audio/transcriptions'),
+    AI_TRANSCRIPTION_MODEL: z.string().default('gpt-transcribe'),
+    // USD per minute. https://developers.openai.com/api/docs/models/gpt-transcribe, read on 2026-12-30.
+    AI_TRANSCRIPTION_PRICE: z.coerce.number().positive().default(0.0045),
+    // Of a PDF or an audio.
+    DOCUMENT_MAX_MB: z.coerce.number().int().min(1).max(25).default(10),
+    DOCUMENT_MAX_PAGES: z.coerce.number().int().min(1).default(30),
+    DOCUMENT_MAX_SECONDS: z.coerce.number().int().min(1).default(300),
     AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).default(5),
     // USD per million tokens: input, cached input and output. Only for a model that is not in src/adapters/ai/prices.ts.
     AI_PRICE: z

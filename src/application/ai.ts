@@ -1,5 +1,9 @@
-import type { AiCallRepository, AiPrice, AiProvider, AiReply, AiRequest, AiUsage, Clock, Logger } from './ports.ts'
+import type { AudioType } from '../domain/document.ts'
+import type { AiCallRepository, AiPrice, AiProvider, AiReply, AiRequest, AiUsage, Clock, Logger, Transcriber } from './ports.ts'
 import { errorType } from './intents.ts'
+
+/** It was not charged. */
+export const FREE: AiUsage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0 }
 
 /** `usage`: what it cost anyway. Null if it is not known. */
 export class AiError extends Error {
@@ -17,17 +21,21 @@ export class AiError extends Error {
 export class NoBudget extends AiError {
   override readonly name = 'NoBudget'
   constructor() {
-    super('There is no budget left', false, { inputTokens: 0, cachedTokens: 0, outputTokens: 0 })
+    super('There is no budget left', false, FREE)
   }
 }
 
 export const costOf = ({ inputTokens, cachedTokens, outputTokens }: AiUsage, price: AiPrice): number =>
   ((inputTokens - cachedTokens) * price.input + cachedTokens * price.cached + outputTokens * price.output) / 1_000_000
 
+/** Measured: about 600 for an invoice of a page. */
+const MOST_TOKENS_IN_A_PAGE = 5_000
+
 /** The most it can cost. A token is hardly ever less than two characters in these languages. */
 function mostItCosts({ instructions, messages, output, maxOutputTokens }: AiRequest, price: AiPrice): number {
-  const characters = JSON.stringify([instructions, messages, output]).length
-  return costOf({ inputTokens: Math.ceil(characters / 2) + 100, cachedTokens: 0, outputTokens: maxOutputTokens }, price)
+  const characters = JSON.stringify([instructions, messages.map(({ text }) => text), output]).length
+  const pages = messages.reduce((sum, { files = [] }) => sum + files.reduce((all, file) => all + file.pages, 0), 0)
+  return costOf({ inputTokens: Math.ceil(characters / 2) + 100 + pages * MOST_TOKENS_IN_A_PAGE, cachedTokens: 0, outputTokens: maxOutputTokens }, price)
 }
 
 /**
@@ -43,17 +51,45 @@ export class Ai {
     private readonly budget: number,
     private readonly logger: Logger,
     private readonly clock: Clock = () => new Date(),
+    private readonly transcriber: Transcriber | null = null,
   ) {}
 
   get model(): string {
     return this.provider.model
   }
 
-  async ask(purpose: string, userId: string | null, request: AiRequest): Promise<AiReply> {
+  get canTranscribe(): boolean {
+    return this.transcriber !== null
+  }
+
+  ask(purpose: string, userId: string | null, request: AiRequest): Promise<AiReply> {
     const { model, price } = this.provider
+    return this.pay(purpose, userId, model, mostItCosts(request, price), async () => {
+      const reply = await this.provider.reply(request)
+      return { result: reply, usage: reply.usage, cost: costOf(reply.usage, price) }
+    }, price)
+  }
+
+  /** What is said in an audio. It costs by its length. */
+  transcribe(userId: string | null, bytes: Uint8Array, contentType: AudioType, seconds: number): Promise<string> {
+    if (!this.transcriber) throw new Error('There is no transcriber')
+    const { model, pricePerMinute } = this.transcriber
+    const cost = (seconds / 60) * pricePerMinute
+    return this.pay('transcribe', userId, model, cost, async () => ({
+      result: await this.transcriber!.transcribe(bytes, contentType, 60_000), usage: null, cost,
+    }))
+  }
+
+  private async pay<T>(
+    purpose: string,
+    userId: string | null,
+    model: string,
+    most: number,
+    call: () => Promise<{ result: T; usage: AiUsage | null; cost: number }>,
+    price: AiPrice = { input: 0, cached: 0, output: 0 },
+  ): Promise<T> {
     const now = this.clock()
     const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth()))
-    const most = mostItCosts(request, price)
     const id = await this.calls.start({ purpose, userId, model, cost: most, at: now }, this.budget, month)
     if (id === null) {
       this.logger.error({ purpose, budget: this.budget }, 'The AI was not used: there is no budget left')
@@ -62,9 +98,9 @@ export class Ai {
     const start = performance.now()
     const took = () => Math.round(performance.now() - start)
     try {
-      const reply = await this.provider.reply(request)
-      await this.calls.finish(id, { status: 'done', usage: reply.usage, cost: costOf(reply.usage, price), durationMs: took() })
-      return reply
+      const { result, usage, cost } = await call()
+      await this.calls.finish(id, { status: 'done', usage, cost, durationMs: took() })
+      return result
     } catch (err) {
       const usage = err instanceof AiError ? err.usage : null
       // Without knowing it, the most it could be.

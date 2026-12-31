@@ -1,12 +1,10 @@
-import { AiError } from '../../application/ai.ts'
-import type { AiPrice, AiProvider, AiReply, AiRequest, AiUsage } from '../../application/ports.ts'
+import { AiError, FREE } from '../../application/ai.ts'
+import type { AiFile, AiPrice, AiProvider, AiReply, AiRequest } from '../../application/ports.ts'
 
 interface Completion {
   choices: { finish_reason: string; message: { content: string | null; refusal?: string | null } }[]
   usage: { prompt_tokens: number; completion_tokens: number; prompt_tokens_details?: { cached_tokens?: number } }
 }
-
-const NOTHING: AiUsage = { inputTokens: 0, cachedTokens: 0, outputTokens: 0 }
 
 /** OpenAI, or any other with the same "chat completions" API. */
 export class OpenAi implements AiProvider {
@@ -30,7 +28,7 @@ export class OpenAi implements AiProvider {
           store: false,
           reasoning_effort: 'none',
           max_completion_tokens: maxOutputTokens,
-          messages: [{ role: 'system', content: instructions }, ...messages.map(({ role, text }) => ({ role, content: text }))],
+          messages: [{ role: 'system', content: instructions }, ...messages.map(({ role, text, files }) => ({ role, content: files ? [{ type: 'text', text }, ...files.map(partOf)] : text }))],
           ...(output && {
             response_format: { type: 'json_schema', json_schema: { name: output.name, strict: true, schema: output.schema } },
           }),
@@ -38,7 +36,7 @@ export class OpenAi implements AiProvider {
         signal: AbortSignal.timeout(timeoutMs),
       })
       // Without the body of an error: it could repeat private text in the logs.
-      if (!response.ok) throw new AiError(`The AI responded ${response.status}`, response.status === 429 || response.status >= 500, NOTHING)
+      if (!response.ok) throw new AiError(`The AI responded ${response.status}`, response.status === 429 || response.status >= 500, FREE)
       body = (await response.json()) as Completion
     } catch (err) {
       if (err instanceof AiError) throw err
@@ -53,4 +51,11 @@ export class OpenAi implements AiProvider {
     if (!choice?.message.content || choice.finish_reason !== 'stop') throw new AiError('The AI did not finish its answer', false, usage)
     return { text: choice.message.content, usage }
   }
+}
+
+function partOf({ bytes, contentType }: AiFile): object {
+  const url = `data:${contentType};base64,${Buffer.from(bytes).toString('base64')}`
+  return contentType === 'application/pdf'
+    ? { type: 'file', file: { filename: 'document.pdf', file_data: url } }
+    : { type: 'image_url', image_url: { url, detail: 'high' } }
 }

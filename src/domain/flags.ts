@@ -32,11 +32,16 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'After saving a memory, the app offers what can be done with it, such as creating a contact. The person always confirms it.',
   },
+  documents: {
+    enabled: false,
+    sentToApp: false,
+    description: 'People can add PDF and audio to their memories. It is always off on a server without a photo storage (PHOTOS_BUCKET).',
+  },
   factReading: {
     enabled: false,
     sentToApp: false,
     description:
-      'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it. The text is then sent to that AI. It is a proposal until a person confirms it.',
+      'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it, also in its photos and documents. The text and the files are then sent to that AI. It is a proposal until a person confirms it.',
   },
 } as const satisfies Record<string, FlagDefinition>
 

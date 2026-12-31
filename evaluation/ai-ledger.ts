@@ -5,9 +5,11 @@ import { join } from 'node:path'
 import { parseEnv } from 'node:util'
 import { pino } from 'pino'
 import { OpenAi } from '../src/adapters/ai/openai.ts'
+import { OpenAiTranscriber } from '../src/adapters/ai/openai-transcriber.ts'
 import { priceOf } from '../src/adapters/ai/prices.ts'
 import { Ai } from '../src/application/ai.ts'
 import type { AiCallRepository } from '../src/application/ports.ts'
+import { readConfig } from '../src/config.ts'
 
 const TOTAL = 5
 /** Ignored by git. Don't delete it: it is the only record of what was spent. */
@@ -48,5 +50,7 @@ export function realAi(): Ai {
   const model = env.AI_PROVIDER_DEFAULT_MODEL!
   const price = priceOf(model)
   if (!env.AI_PROVIDER_API_KEY || !price) throw new Error('.env needs AI_PROVIDER_API_KEY and a model with a known price')
-  return new Ai(new OpenAi(env.AI_PROVIDER_API_URL!, env.AI_PROVIDER_API_KEY, model, price), ledger, TOTAL, pino({ level: 'error' }))
+  const config = readConfig({ ...env, DATABASE_URL: 'none', CODE_SECRET: 'x'.repeat(32) })
+  const transcriber = new OpenAiTranscriber(config.AI_TRANSCRIPTION_URL, env.AI_PROVIDER_API_KEY, config.AI_TRANSCRIPTION_MODEL, config.AI_TRANSCRIPTION_PRICE)
+  return new Ai(new OpenAi(env.AI_PROVIDER_API_URL!, env.AI_PROVIDER_API_KEY, model, price), ledger, TOTAL, pino({ level: 'error' }), undefined, transcriber)
 }

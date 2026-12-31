@@ -1,10 +1,11 @@
+import type { AudioType, Document, DocumentType, Page as FilePage, Reading, ReadingProblem } from '../domain/document.ts'
 import type { Fact, FactSource, NewFact } from '../domain/fact.ts'
 import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
 import type { Alias, LoanNote } from '../domain/loans.ts'
 import type { Memory, MemorySource } from '../domain/memory.ts'
 import type { Action } from '../domain/permissions.ts'
-import type { Photo } from '../domain/photo.ts'
+import type { ImageType, Photo } from '../domain/photo.ts'
 import type { Space } from '../domain/space.ts'
 
 /*
@@ -100,9 +101,17 @@ export interface LoanRepository {
   removeAlias(userId: string, id: string): Promise<void>
 }
 
+export interface AiFile {
+  bytes: Uint8Array
+  contentType: 'application/pdf' | ImageType
+  /** To know what it can cost. */
+  pages: number
+}
+
 export interface AiMessage {
   role: 'user'
   text: string
+  files?: AiFile[]
 }
 
 /** What is asked to an AI, in words of Recuerda. Each adapter translates it for its own. */
@@ -139,6 +148,14 @@ export interface AiProvider {
   readonly model: string
   readonly price: AiPrice
   reply(request: AiRequest): Promise<AiReply>
+}
+
+/** Speech to text. The same rules as `AiProvider`. */
+export interface Transcriber {
+  readonly model: string
+  /** In USD. */
+  readonly pricePerMinute: number
+  transcribe(bytes: Uint8Array, contentType: AudioType, timeoutMs: number): Promise<string>
 }
 
 export interface AiCallRepository {
@@ -315,8 +332,37 @@ export interface PhotoRepository {
   /** How many photos the memory has, or null if that person can't see it. */
   count(userId: string, memoryId: string): Promise<number | null>
   /** Safe with simultaneous requests: never goes over `max`. */
-  add(userId: string, photo: Photo, max: number): Promise<'added' | 'taken' | 'full' | 'missing'>
+  add(userId: string, photo: Photo, max: number, jobs?: NewJob[]): Promise<'added' | 'taken' | 'full' | 'missing'>
   delete(userId: string, memoryId: string, id: string): Promise<boolean>
+}
+
+/** The same as with photos. The jobs are written with it, and then it is waiting to be read. */
+export interface DocumentRepository {
+  find(userId: string, id: string): Promise<{ document: Document; isVisible: boolean } | null>
+  count(userId: string, memoryId: string): Promise<number | null>
+  add(userId: string, document: Document, max: number, jobs: NewJob[]): Promise<'added' | 'taken' | 'full' | 'missing'>
+  delete(userId: string, memoryId: string, id: string): Promise<boolean>
+}
+
+/** What is known of reading each file. It goes with the file. */
+export interface ReadingRepository {
+  readingOf(fileId: string): Promise<(Reading & { text: FilePage[] | null; version: string | null }) | null>
+  /** Nothing if the file is gone. */
+  saveReading(fileId: string, change: { status?: Reading['status']; reason?: ReadingProblem | null; text?: FilePage[]; version?: string }): Promise<void>
+  askAgain(memoryId: string, fileId: string, job: NewJob): Promise<void>
+}
+
+/** A file that can't be read, and never will. */
+export class FileProblem extends Error {
+  override readonly name = 'FileProblem'
+  constructor(readonly problem: ReadingProblem) {
+    super(problem)
+  }
+}
+
+export interface FileInspector {
+  /** Opens it safely. `pages`: the text of each one of a PDF, empty if it is a picture. Throws `FileProblem`. */
+  inspect(bytes: Uint8Array, contentType: DocumentType): Promise<{ pages: string[] | null; seconds: number | null }>
 }
 
 export interface PhotoDeletionQueue {
@@ -330,6 +376,7 @@ export interface PhotoDeletionQueue {
 /** Where the files of the photos are. Nobody can read them without a URL from `url`. */
 export interface PhotoStorage {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>
+  get(key: string): Promise<Uint8Array>
   /** Deleting one that is not there is not an error. */
   delete(key: string): Promise<void>
   /** A URL to see it without signing in, valid for at least an hour from `now`. */

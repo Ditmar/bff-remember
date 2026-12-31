@@ -162,6 +162,8 @@ model Memory {
   checklist      ChecklistItem[]
   shares         MemoryShare[]
   facts          MemoryFact[]
+  documents      Document[]
+  readings       FileReading[]
 
   @@unique([userId, source, sourceId])
   @@index([userId, createdAt, id])
@@ -248,6 +250,7 @@ model MemoryFact {
   resolver   User?     @relation(fields: [resolvedBy], references: [id], onDelete: SetNull)
 
   @@index([memoryId])
+  @@index([sourceId])
   @@map("memory_facts")
 }
 
@@ -310,4 +313,39 @@ model Alias {
 
   @@unique([userId, spaceId, kind, alias])
   @@map("aliases")
+}
+
+/// A PDF or an audio. Deleting the row queues the file for deletion, as with photos.
+model Document {
+  id          String   @id @db.Uuid
+  memoryId    String   @map("memory_id") @db.Uuid
+  key         String   @unique
+  name        String?
+  contentType String   @map("content_type")
+  size        Int
+  pages       Int?
+  seconds     Int?
+  createdAt   DateTime @map("created_at") @db.Timestamptz(3)
+  memory      Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@index([memoryId, createdAt])
+  @@map("documents")
+}
+
+/// What was read in a photo or a document. A trigger deletes it with the file.
+model FileReading {
+  fileId    String   @id @map("file_id") @db.Uuid
+  memoryId  String   @map("memory_id") @db.Uuid
+  /// waiting, done or failed.
+  status    String
+  /// See ReadingProblem in src/domain/document.ts.
+  reason    String?
+  /// Page[]: what is written or said. Kept so that it is not paid for twice.
+  text      Json?
+  version   String?
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  memory    Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+
+  @@index([memoryId])
+  @@map("file_readings")
 }

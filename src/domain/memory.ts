@@ -1,4 +1,5 @@
 import { AppError } from './errors.ts'
+import type { Document, Reading } from './document.ts'
 import type { Fact } from './fact.ts'
 import type { Language } from './language.ts'
 import { type Audience, EVERYONE } from './permissions.ts'
@@ -55,6 +56,9 @@ export interface Memory {
   language: Language | null
   /** The oldest first. */
   photos: Photo[]
+  documents: Document[]
+  /** Of its photos and documents, those that were or will be read. */
+  readings: Reading[]
   /** In the order of the person. It is not searched, so changing it computes no vector. */
   checklist: ChecklistItem[]
   /** What was read in it, also what was rejected. */
@@ -104,6 +108,8 @@ export function createMemory(
     mentionedDate: input.mentionedDate ?? null,
     language: input.language ?? null,
     photos: [],
+    documents: [],
+    readings: [],
     checklist: listOf(input.checklist ?? [], [], now),
     facts: [],
     source: input.source ?? FROM_APP,

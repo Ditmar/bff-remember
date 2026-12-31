@@ -5,6 +5,7 @@ import { indexableContent, type Memory, type MemorySource } from '../../domain/m
 import type { Visibility } from '../../domain/permissions.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
 import { allows, canSaveIn, isVisible, visibleTo } from './access.ts'
+import { documentOf, readingOf } from './prisma-documents.ts'
 import { factOf } from './prisma-facts.ts'
 import { insertJobs } from './prisma-jobs.ts'
 import { photoOf } from './prisma-photos.ts'
@@ -12,6 +13,8 @@ import type { PrismaClient } from './prisma.ts'
 
 const whole = {
   photos: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  documents: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
+  readings: { select: { fileId: true, status: true, reason: true }, orderBy: { fileId: 'asc' } },
   checklist: { orderBy: { position: 'asc' } },
   shares: { select: { userId: true }, orderBy: { userId: 'asc' } },
   facts: { orderBy: [{ kind: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }] },
@@ -326,6 +329,8 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       mentionedDate: r.mentionedAt && { at: r.mentionedAt, hasTime: r.mentionedHasTime },
       language: r.language,
       photos: r.photos.map(photoOf),
+      documents: r.documents.map(documentOf),
+      readings: r.readings.map(readingOf),
       checklist: r.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt })),
       facts: r.facts.map(factOf),
       source: { type: r.source, id: r.sourceId },

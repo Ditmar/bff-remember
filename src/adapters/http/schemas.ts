@@ -1,9 +1,11 @@
 import { z } from 'zod'
+import { type Document, isAudio, type Reading } from '../../domain/document.ts'
 import { contradictions, knownFacts } from '../../domain/fact.ts'
 import { loanEvents } from '../../domain/loans.ts'
 import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory } from '../../domain/memory.ts'
 import type { Photo } from '../../domain/photo.ts'
 import { personalSpaceOf, type Role, type SpaceKind } from '../../domain/space.ts'
+import { warrantyOf } from '../../domain/warranty.ts'
 
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
 
@@ -150,9 +152,33 @@ export const memoryChanges = z
   })
   .refine((c) => Object.keys(c).length > 1, 'Send at least one change.')
 
+export const readingOutput = z
+  .object({
+    status: z.enum(['waiting', 'done', 'failed']),
+    reason: z
+      .enum(['illegible', 'damaged', 'protected', 'too_long', 'no_ai', 'failed'])
+      .nullable()
+      .describe('Why it could not be read. `illegible`: ask for a better photo. `failed`: it can be tried again'),
+  })
+  .optional()
+  .describe('Whether what is written or said in it was read. Missing if it was not asked for')
+
+export const documentOutput = z.object({
+  id: z.string(),
+  kind: z.enum(['document', 'audio']),
+  contentType: z.string(),
+  name: z.string().nullable(),
+  size: z.number(),
+  pages: z.number().nullable(),
+  seconds: z.number().nullable(),
+  url: z.string().describe('Works without the token for one to two hours'),
+  reading: readingOutput,
+})
+
 export const photoOutput = z.object({
   id: z.string(),
   url: z.string().describe('Works without the token for one to two hours. It stays the same during each hour'),
+  reading: readingOutput,
 })
 
 export const memoryOutput = z.object({
@@ -204,6 +230,15 @@ export const memoryOutput = z.object({
     )
     .optional()
     .describe('What was read in it, with where. Missing if there is nothing'),
+  documents: z.array(documentOutput).optional().describe('PDF and audio, the oldest first. Missing if there are none'),
+  warranty: z
+    .object({
+      until: z.string().nullable().describe('The last day, as 2028-01-03. Calculated from the purchase if it is not written'),
+      certain: z.boolean().describe('false: show it as a proposal'),
+      missing: z.enum(['purchase_date']).nullable().describe('What has to be asked to know it'),
+    })
+    .optional()
+    .describe('Missing if nothing says that there is one, or if what is said clashes: see `conflicts`'),
   conflicts: z.array(z.string()).optional().describe('Kinds of `facts` with several values when only one can be right: ask, never choose'),
   shared: z
     .object({
@@ -287,9 +322,22 @@ export const errorOutput = z.object({
 
 export type PhotoUrl = (photo: Photo) => Promise<string | null>
 
-export async function presentPhoto(photo: Photo, urlOf: PhotoUrl): Promise<z.infer<typeof photoOutput> | null> {
+export type DocumentUrl = (document: Document) => Promise<string | null>
+
+const presentReading = (readings: Reading[], id: string) => {
+  const found = readings.find(({ fileId }) => fileId === id)
+  return found && { reading: { status: found.status, reason: found.reason } }
+}
+
+export async function presentDocument(document: Document, urlOf: DocumentUrl, readings: Reading[] = []): Promise<z.infer<typeof documentOutput> | null> {
+  const url = await urlOf(document)
+  const { id, contentType, name, size, pages, seconds } = document
+  return url === null ? null : { id, kind: isAudio(document) ? 'audio' : 'document', contentType, name, size, pages, seconds, url, ...presentReading(readings, id) }
+}
+
+export async function presentPhoto(photo: Photo, urlOf: PhotoUrl, readings: Reading[] = []): Promise<z.infer<typeof photoOutput> | null> {
   const url = await urlOf(photo)
-  return url === null ? null : { id: photo.id, url }
+  return url === null ? null : { id: photo.id, url, ...presentReading(readings, photo.id) }
 }
 
 function presentFacts({ facts }: Memory): Pick<z.infer<typeof memoryOutput>, 'facts' | 'conflicts'> {
@@ -304,8 +352,10 @@ function presentFacts({ facts }: Memory): Pick<z.infer<typeof memoryOutput>, 'fa
 }
 
 /** `userId`: who is going to see it. */
-export async function present(m: Memory, userId: string, urlOf: PhotoUrl): Promise<z.infer<typeof memoryOutput>> {
-  const photos = await Promise.all(m.photos.map((photo) => presentPhoto(photo, urlOf)))
+export async function present(m: Memory, userId: string, urlOf: PhotoUrl, documentUrl: DocumentUrl): Promise<z.infer<typeof memoryOutput>> {
+  const photos = await Promise.all(m.photos.map((photo) => presentPhoto(photo, urlOf, m.readings)))
+  const documents = (await Promise.all(m.documents.map((one) => presentDocument(one, documentUrl, m.readings)))).filter((one) => one !== null)
+  const warranty = warrantyOf(m.facts)
   return {
     id: m.id,
     text: m.text,
@@ -324,7 +374,9 @@ export async function present(m: Memory, userId: string, urlOf: PhotoUrl): Promi
     updatedAt: m.updatedAt.toISOString(),
     checklist: m.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt: completedAt?.toISOString() ?? null })),
     mentionedDate: m.mentionedDate && { at: m.mentionedDate.at.toISOString(), hasTime: m.mentionedDate.hasTime },
+    ...(documents.length && { documents }),
     ...presentFacts(m),
+    ...(warranty && { warranty }),
     ...(m.spaceId !== personalSpaceOf(m.userId) && {
       shared: {
         spaceId: m.spaceId,

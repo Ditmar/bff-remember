@@ -1,4 +1,4 @@
-/** A photo of a memory. It is kept as it is: nothing reads or interprets it. */
+/** A photo of a memory. It is kept as it is. */
 export interface Photo {
   /** Made by the app, so that trying again never adds it twice. */
   id: string

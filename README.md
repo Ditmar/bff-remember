@@ -42,6 +42,9 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
 | `POST /v1/memories/:id/facts/:factId/confirm` · `/reject` | Say whether something read in a memory is right |
+| `PUT/DELETE /v1/memories/:id/documents/:fileId` | Add or remove a PDF or an audio |
+| `GET /v1/memories/:id/files/:fileId/text` | What is written or said in a photo or a document |
+| `POST /v1/memories/:id/files/:fileId/read` | Read it again, if it could not be read |
 | `GET /v1/loans` | What is lent and borrowed, and what has to be asked |
 | `GET/POST /v1/aliases`, `DELETE /v1/aliases/:id` | Other names that a person uses for someone or something |
 | `GET /v1/spaces` | The spaces of the person: the personal one, households and organizations |
@@ -98,6 +101,15 @@ What is still lent is worked out each time, from the notes that the person can s
 `application/` only knows the `AiProvider` port. To add an AI, write its adapter in `src/adapters/ai` and choose it in `composition.ts`. All the calls go through `Ai`, which keeps the most that each can cost aside before making it, so the budget is never passed, and writes in `ai_calls` what it cost, without any words.
 
 `npx tsx evaluation/reading/measure.ts --spend` measures it with the real AI. It costs a part of a cent and stops at 5 USD in all.
+
+### Reading files
+
+With the `documents` flag on, a memory can have PDF and audio, in the same private storage as the photos. They are opened in a thread apart (`src/adapters/files`), with a limit of time and memory, because anyone can make a file. With `factReading` on, photos and documents are read in the background, in two steps:
+
+1. What is written or said. A PDF with text needs no AI. Photos and scanned PDF are copied by the AI, and audio by the transcriber. It is kept in `file_readings`, so it is never paid for twice.
+2. The data in it, as in a note: only with an exact quote, and with its page. An audio is read as a note that was said.
+
+A blurry photo is `illegible`: it is asked for again, never guessed. What was read goes with the file, except what a person confirmed. Limits: `DOCUMENT_MAX_MB`, `DOCUMENT_MAX_PAGES`, `DOCUMENT_MAX_SECONDS`.
 
 ### Changing the search model
 

@@ -3,7 +3,7 @@ import { AppError } from '../domain/errors.ts'
 import { imageTypeOf, MAX_PHOTO_BYTES, MAX_PHOTOS, type Photo } from '../domain/photo.ts'
 import type { Flags } from './flags.ts'
 import type { Memories } from './memories.ts'
-import type { Clock, Logger, PhotoDeletionQueue, PhotoRepository, PhotoStorage } from './ports.ts'
+import type { Clock, Logger, NewJob, PhotoDeletionQueue, PhotoRepository, PhotoStorage } from './ports.ts'
 
 /** Photos of memories. The files are in the storage; the database knows which belong to whom. */
 export class Photos {
@@ -15,9 +15,11 @@ export class Photos {
     private readonly storage: PhotoStorage | null,
     private readonly flags: Flags,
     private readonly logger: Logger,
-    /** Signals that there are files to delete; does not wait for it. */
-    private readonly notifyCleaner: () => void = () => {},
+    /** Signals that there are files to delete or to read; does not wait for it. */
+    private readonly notify: () => void = () => {},
     private readonly clock: Clock = () => new Date(),
+    /** What to do later with a new photo. It is saved with it. */
+    private readonly plan: (memoryId: string, id: string, userId: string) => Promise<NewJob[]> = async () => [],
   ) {}
 
   /** With the same `id`, trying again gives back the photo already saved. */
@@ -44,12 +46,15 @@ export class Photos {
       this.logger.error({ err, size: photo.size, contentType }, 'Could not save a photo file')
       throw new AppError('storage_failed', "We couldn't save the photo. Try again.")
     }
-    const result = await this.repository.add(userId, photo, MAX_PHOTOS)
-    if (result === 'added') return { photo, isNew: true }
+    const result = await this.repository.add(userId, photo, MAX_PHOTOS, await this.plan(memoryId, id, userId))
+    if (result === 'added') {
+      this.notify()
+      return { photo, isNew: true }
+    }
 
     // The file was uploaded for nothing.
     await this.deletions.queue(photo.key)
-    this.notifyCleaner()
+    this.notify()
     if (result === 'taken') {
       const winner = await this.repository.find(userId, id)
       if (winner) return sameOne(winner, memoryId)
@@ -62,7 +67,7 @@ export class Photos {
     if (!(await this.repository.delete(userId, memoryId, id))) {
       throw new AppError('not_found', "We couldn't find that photo.")
     }
-    this.notifyCleaner()
+    this.notify()
   }
 
   /** Where the app can see it for a while, without the token. Null if there is no storage. */

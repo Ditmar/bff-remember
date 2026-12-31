@@ -18,8 +18,8 @@ const itemParams = z.object({ id: z.uuid().toLowerCase(), itemId: z.uuid().toLow
 const factParams = z.object({ id: z.uuid().toLowerCase(), factId: z.uuid().toLowerCase() })
 const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
-export function memoryRoutes({ facts, memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
-  const show = (memory: Memory, req: FastifyRequest) => present(memory, identityOf(req).id, photos.urlOf)
+export function memoryRoutes({ documents, facts, memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
+  const show = (memory: Memory, req: FastifyRequest) => present(memory, identityOf(req).id, photos.urlOf, documents.urlOf)
   return async (root) => {
     requireIdentity(root, identity)
     // Photos arrive as they are, not inside JSON.

@@ -48,7 +48,7 @@ export const withoutText = (facts: Fact[]): Fact[] =>
 export const knownFacts = (facts: Fact[]): Fact[] => facts.filter(({ status }) => status !== 'rejected')
 
 /** Of these, a memory has one at most. */
-export const SINGLE_KINDS: ReadonlySet<string> = new Set(['purchase_date', 'warranty_until', 'total'])
+export const SINGLE_KINDS: ReadonlySet<string> = new Set(['purchase_date', 'warranty_until', 'warranty_months', 'total'])
 
 /**
  * The kinds with more than one value, when only one can be true. What a person
