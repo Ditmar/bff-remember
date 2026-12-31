@@ -15,6 +15,8 @@ export type ErrorCode =
   | 'email_not_verified'
   | 'not_found'
   | 'conflict'
+  | 'cancelled'
+  | 'expired'
   | 'not_a_task'
   | 'too_many_requests'
   | 'email_not_sent'

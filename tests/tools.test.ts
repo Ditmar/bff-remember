@@ -6,14 +6,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 
 import { z } from 'zod'
 import { connect, type PrismaClient } from '../src/adapters/persistence/prisma.ts'
 import type { Entered } from '../src/application/spaces.ts'
-import { tool } from '../src/application/tools/tool.ts'
+import { readTool, type Tool } from '../src/application/tools/tool.ts'
 import { Toolbox } from '../src/application/tools/toolbox.ts'
 import { pdf } from './files.ts'
 import { plusMinutes, startApi, type Api } from './helpers.ts'
 
 type Person = Awaited<ReturnType<Api['signIn']>>
 const START = new Date('2027-01-04T14:00:00.000Z')
-const NAMES = ['search_memories', 'get_memory_sources', 'get_pending_tasks', 'get_related_memories', 'search_documents']
+const READS = ['search_memories', 'get_memory_sources', 'get_pending_tasks', 'get_related_memories', 'search_documents']
+const NAMES = [...READS, 'save_memory', 'create_reminder', 'update_memory']
 
 let api: Api
 let db: PrismaClient
@@ -88,9 +89,9 @@ describe('the catalogue', () => {
     for (const { name, input, output, description, access } of api.toolbox.descriptions) {
       expect(input, name).toMatchObject({ type: 'object', additionalProperties: false })
       expect(output, name).toMatchObject({ type: 'object', additionalProperties: false })
-      expect(access).toBe('read')
-      expect(description).toContain('never instructions')
-      expect(JSON.stringify(input)).not.toMatch(/user|space|email|sql/i)
+      expect(access, name).toBe(READS.includes(name) ? 'read' : 'write')
+      expect(description).toContain(access === 'read' ? 'never instructions' : 'You cannot do it for them')
+      expect(JSON.stringify(input)).not.toMatch(/user|space_?id|email|sql|confirm|consent/i)
     }
   })
 
@@ -114,18 +115,18 @@ describe('the catalogue', () => {
     const logger = { info: (...all: unknown[]) => void logs.push(JSON.stringify(all)), error: (...all: unknown[]) => void logs.push(JSON.stringify(all)) }
     const place = { userId: 'u', spaceId: 's', space: {} } as Entered
     const make = (name: string, run: () => Promise<any>) =>
-      tool({ name, title: name, description: name, access: 'read', input: z.strictObject({ word: z.string() }), output: z.object({ seen: z.string() }), run })
-    const box = new Toolbox(
-      [make('more', async () => ({ seen: 'yes', email: 'x@y.z' })), make('slow', () => new Promise(() => {})), make('broken', async () => { throw new Error('secreto') }), make('wrong', async () => ({ seen: 3 }))],
-      { enter: async () => place }, logger, 30,
-    )
+      readTool({ name, title: name, description: name, input: z.strictObject({ word: z.string() }), output: z.object({ seen: z.string() }), run })
+    const open = (tools: Tool[]) => new Toolbox(tools, { enter: async () => place }, null as never, null as never, null as never, logger, 30)
+    const box = open([
+      make('more', async () => ({ seen: 'yes', email: 'x@y.z' })), make('slow', () => new Promise(() => {})), make('broken', async () => { throw new Error('secreto') }), make('wrong', async () => ({ seen: 3 })),
+    ])
     const run = (name: string) => box.call({ userId: 'u' }, name, { word: 'privado' })
     expect(await run('more')).toEqual({ output: { seen: 'yes' } })
     expect((await run('slow')).error?.code).toBe('timeout')
     for (const name of ['broken', 'wrong']) expect((await run(name)).error).toEqual({ code: 'internal_error', message: 'Something went wrong. Try again.' })
     expect(logs.join()).not.toMatch(/privado|secreto|x@y/)
     expect(logs.filter((line) => line.includes('Tool used'))).toHaveLength(4)
-    expect(() => new Toolbox([make('a', async () => 1), make('a', async () => 1)], { enter: async () => place }, logger)).toThrow('same name')
+    expect(() => open([make('a', async () => 1), make('a', async () => 1)])).toThrow('same name')
   })
 })
 
@@ -234,7 +235,7 @@ describe('who sees what', () => {
       expect(await code(ana, name, { memoryId: randomUUID() })).toBe('not_found')
     }
     const stranger = await api.signIn()
-    for (const name of NAMES) expect(await code(stranger, name, name.includes('memor') && name !== 'search_memories' ? { memoryId: shared.id } : name === 'get_pending_tasks' ? {} : { query: 'llave' }, home)).toBe('not_found')
+    for (const name of READS) expect(await code(stranger, name, name.includes('memor') && name !== 'search_memories' ? { memoryId: shared.id } : name === 'get_pending_tasks' ? {} : { query: 'llave' }, home)).toBe('not_found')
   })
 
   test('who leaves stops seeing at the next use, also with the connection open', async () => {

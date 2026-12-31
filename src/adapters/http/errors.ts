@@ -19,6 +19,8 @@ const STATUS: Record<ErrorCode, number> = {
   email_not_verified: 403,
   not_found: 404,
   conflict: 409,
+  cancelled: 409,
+  expired: 410,
   not_a_task: 409,
   too_many_requests: 429,
   email_not_sent: 502,

@@ -1,3 +1,4 @@
+import type { Action as AskedAction } from '../domain/action.ts'
 import type { AudioType, Document, DocumentType, Page as FilePage, Reading, ReadingProblem } from '../domain/document.ts'
 import type { Company, CompanySettings, Department, Employee, PermissionTable } from '../domain/company.ts'
 import type { Customer, CustomerMessage, Product } from '../domain/customer.ts'
@@ -376,6 +377,25 @@ export interface PhotoRepository {
 }
 
 /** The same as with photos. The jobs are written with it, and then it is waiting to be read. */
+export interface ActionRepository {
+  /** False, without writing, if the person already used the key. The job is written with it. */
+  add(action: AskedAction, close: NewJob): Promise<boolean>
+  find(userId: string, id: string): Promise<AskedAction | null>
+  findByKey(userId: string, key: string): Promise<AskedAction | null>
+  /** The newest first. */
+  list(userId: string, limit: number): Promise<AskedAction[]>
+  /** Only if it still waits for the person. True for one of those who try. */
+  accept(id: string, now: Date): Promise<boolean>
+  /** One that is accepted and nobody is doing. */
+  claim(id: string, now: Date, claimedUntil: Date): Promise<AskedAction | null>
+  /** Someone else can do it now. */
+  release(id: string): Promise<void>
+  /** Writes how it ended and forgets its words. It cancels what waits, and ends what is accepted. Otherwise, nothing. */
+  finish(id: string, end: { status: 'done'; memoryId: string } | { status: 'failed'; error: string } | { status: 'cancelled' }, now: Date): Promise<void>
+  /** The same for one that nobody finished. False if it is being done. */
+  close(id: string, now: Date): Promise<boolean>
+}
+
 export interface FileMatch {
   memoryId: string
   fileId: string

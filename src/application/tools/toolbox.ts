@@ -1,8 +1,13 @@
 import { AppError } from '../../domain/errors.ts'
+import type { Action } from '../../domain/action.ts'
+import type { Actions, Request } from '../actions.ts'
 import { errorType } from '../intents.ts'
 import type { Logger } from '../ports.ts'
-import type { Spaces } from '../spaces.ts'
-import { describe, type Tool, type ToolDescription } from './tool.ts'
+import type { Members } from '../members.ts'
+import type { Memories } from '../memories.ts'
+import type { Entered, Spaces } from '../spaces.ts'
+import { authorsIn, reference } from './reference.ts'
+import { actionOutput, describe, type Tool, type ToolDescription } from './tool.ts'
 
 /** Who asks and in which space, from their session. */
 export interface Principal {
@@ -28,31 +33,39 @@ export class Toolbox {
   constructor(
     tools: readonly Tool[],
     private readonly spaces: Pick<Spaces, 'enter'>,
+    private readonly actions: Pick<Actions, 'add' | 'request'>,
+    private readonly memories: Pick<Memories, 'get'>,
+    private readonly members: Pick<Members, 'see'>,
     private readonly logger: Logger,
     private readonly timeoutMs = 15_000,
   ) {
     this.tools = new Map(tools.map((tool) => [tool.name, tool]))
     if (this.tools.size !== tools.length) throw new Error('Two tools have the same name.')
     this.descriptions = tools.map(describe)
+    for (const tool of tools) if (tool.access === 'write') this.actions.add(tool)
   }
 
-  /** It does not throw. */
-  async call({ userId, spaceId }: Principal, name: string, args: unknown): Promise<ToolResult> {
+  /**
+   * It does not throw. One that writes needs a `request`: with the same key it is the same
+   * request, so it can be called again when nobody knows how it went.
+   */
+  async call({ userId, spaceId }: Principal, name: string, args: unknown, request?: Request): Promise<ToolResult> {
     const tool = this.tools.get(name)
     if (!tool) return failed('unknown_tool', 'There is no tool with that name.')
     const started = performance.now()
-    const result = await this.run(tool, { userId, spaceId }, args)
+    const result = await this.run(tool, { userId, spaceId }, args, request)
     // Never the arguments nor what it answers: they are words of people.
     this.logger.info({ tool: name, ms: Math.round(performance.now() - started), error: result.error?.code }, 'Tool used')
     return result
   }
 
-  private async run(tool: Tool, { userId, spaceId }: Principal, args: unknown): Promise<ToolResult> {
+  private async run(tool: Tool, { userId, spaceId }: Principal, args: unknown, request?: Request): Promise<ToolResult> {
     const input = tool.input.safeParse(args ?? {})
     if (!input.success) {
       const fields = input.error.issues.slice(0, 10).map(({ path, message }) => [path.join('.'), message])
       return failed('invalid_input', 'Check the arguments.', Object.fromEntries(fields))
     }
+    if (tool.access === 'write' && !request?.key) return failed('invalid_input', 'Check the arguments.', { requestKey: 'It needs one.' })
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<ToolResult>((resolve) => {
       timer = setTimeout(() => resolve(failed('timeout', 'It took too long. Try again.')), this.timeoutMs)
@@ -61,7 +74,11 @@ export class Toolbox {
       try {
         // Each time: whoever left the space a moment ago is not in it.
         const place = await this.spaces.enter(userId, spaceId)
-        return { output: tool.output.parse(await tool.run(place, input.data)) as Record<string, unknown> }
+        const output =
+          tool.access === 'read'
+            ? tool.output.parse(await tool.run(place, input.data))
+            : actionOutput.parse(await this.show(place, await this.actions.request(place, tool.name, args, request!)))
+        return { output: output as Record<string, unknown> }
       } catch (error) {
         if (error instanceof AppError) return failed(error.code, error.message, error.fields)
         this.logger.error({ tool: tool.name, error: errorType(error) }, 'A tool failed')
@@ -69,10 +86,19 @@ export class Toolbox {
       }
     }
     try {
+      // One that writes goes on: with the same key, the next call says how it ended.
       return await Promise.race([work(), timeout])
     } finally {
       clearTimeout(timer)
     }
+  }
+
+  private async show(place: Entered, { id, status, memoryId, proposal, expiresAt }: Action): Promise<object> {
+    if (status === 'proposed') return { status: 'needs_confirmation', actionId: id, memory: null, proposal, expiresAt: expiresAt.toISOString() }
+    // They may have deleted it, or moved it, since then.
+    const memory = await this.memories.get(place.userId, memoryId!).catch(() => null)
+    const isHere = memory?.spaceId === place.spaceId
+    return { status: 'done', actionId: id, memory: isHere ? reference(memory, await authorsIn(this.members, place)) : null, proposal: null, expiresAt: null }
   }
 }
 

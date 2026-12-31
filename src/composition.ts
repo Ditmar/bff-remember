@@ -56,6 +56,9 @@ import { READ_MEMORY, Reader } from './application/reader.ts'
 import { Search } from './application/search.ts'
 import { Spaces } from './application/spaces.ts'
 import { Things } from './application/things.ts'
+import { writeTools } from './application/tools/write-tools.ts'
+import { Actions, CLOSE_ACTION } from './application/actions.ts'
+import { PrismaActions } from './adapters/persistence/prisma-actions.ts'
 import { readTools } from './application/tools/read-tools.ts'
 import { Toolbox } from './application/tools/toolbox.ts'
 import { Suggester } from './application/suggestions.ts'
@@ -151,10 +154,15 @@ export async function compose(
     documentRepository, memories, photoRepository, photoStorage, inspector, fileReader, flags, limits, logger, notify, clock,
   )
   // A new tool is written once and added here: the agent and MCP offer it.
-  const toolbox = new Toolbox(readTools({ memories, search, documents, members }), spaces, logger)
+  const actions = new Actions(new PrismaActions(db), spaces, clock)
+  jobs.on(CLOSE_ACTION, actions.close)
+  const toolbox = new Toolbox(
+    [...readTools({ memories, search, documents, members }), ...writeTools(memories, clock)], spaces, actions, memories, members, logger,
+  )
 
   const server = await createServer(
     {
+      actions,
       auth,
       companies,
       customers,

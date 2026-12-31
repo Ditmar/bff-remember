@@ -61,13 +61,31 @@ export function mcpRoutes({ toolbox, identity, flags }: McpServices): FastifyPlu
 function serverFor(toolbox: Toolbox, principal: Principal): Server {
   const server = new Server({ name: 'recuerda', version: '1.0.0' }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS })
   server.setRequestHandler('tools/list', () => ({
-    tools: toolbox.descriptions.map(({ name, title, description, access, input, output }) => ({
-      name, title, description, inputSchema: input as { type: 'object' }, outputSchema: output as { type: 'object' },
-      annotations: { readOnlyHint: access === 'read', openWorldHint: false },
+    tools: toolbox.descriptions.map(({ name, title, description, access, replaces, input, output }) => ({
+      name, title, description, inputSchema: (access === 'write' ? withKey(input) : input) as { type: 'object' }, outputSchema: output as { type: 'object' },
+      annotations: { readOnlyHint: access === 'read', destructiveHint: replaces, idempotentHint: true, openWorldHint: false },
     })),
   }))
-  server.setRequestHandler('tools/call', async ({ params }) => translate(params.name, await toolbox.call(principal, params.name, params.arguments)))
+  server.setRequestHandler('tools/call', async ({ params: { name, arguments: given } }) => {
+    const { [KEY]: key, ...args } = given ?? {}
+    const writes = toolbox.descriptions.some((tool) => tool.name === name && tool.access === 'write')
+    // One that reads doesn't declare it, and refuses it.
+    if (!writes) return translate(name, await toolbox.call(principal, name, given))
+    const isKey = typeof key === 'string' && key.length >= 8 && key.length <= 100
+    return translate(name, await toolbox.call(principal, name, args, isKey ? { key: `mcp:${key}`, origin: 'mcp' } : undefined))
+  })
   return server
+}
+
+/** It belongs to the call and not to the tool: the agent of the app has its own. */
+const KEY = 'requestKey'
+function withKey(input: Record<string, unknown>): Record<string, unknown> {
+  const { properties, required } = input as { properties: object; required?: string[] }
+  const key = {
+    type: 'string', minLength: 8, maxLength: 100,
+    description: 'A new one, such as a UUID, for each thing that the person asks for. The same one only to try again the same call',
+  }
+  return { ...input, properties: { ...properties, [KEY]: key }, required: [...(required ?? []), KEY] }
 }
 
 function translate(name: string, { output, error }: ToolResult): CallToolResult {

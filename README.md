@@ -55,6 +55,7 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `POST /v1/memories/:id/move` | To another space, or for other people |
 | `POST /v1/memories/:id/facts` | Something that a person knows of a thing, such as when it was bought |
 | `GET`, `PATCH /v1/spaces/:id/company` | How a company works: settings, permissions and departments |
+| `/v1/actions`, `/:id/confirm`, `/:id/cancel` | What an AI asked to write. See [Tools and MCP](#tools-and-mcp) |
 | `/v1/spaces/:id/departments`, `/products`, `/customers`, `/customers/:id/messages`, `/deals` | What it has. See [Companies](#companies) |
 | `GET /v1/spaces/:id/follow-ups`, `/report` | What needs attention, and what was sold |
 | `GET /v1/things` | The things of a space, with their warranty and all their memories |
@@ -289,6 +290,8 @@ Deleting a photo, a memory or the account deletes its files in the background: t
 ## Tools and MCP
 
 What an AI can do is a catalogue in `src/application/tools`: it uses the same services as the API and knows neither MCP nor any AI. `Toolbox.call(principal, name, args)` is the only way in. Each time it enters the space again, so whoever left stops seeing at once, and refuses the arguments that the tool doesn't declare. Who asks and in which space come from the session, never from the arguments. A tool is written once and appears everywhere.
+
+Those that write (`save_memory`, `create_reminder`, `update_memory`) go through `Actions`. Each request is written down in the table `actions` before it is done, with a key from whoever asks: the same key is the same request, done once, also with several servers or after one stops halfway. What others will see, or what replaces something, waits up to ten minutes for the person, who says yes in `POST /v1/actions/:id/confirm` with the `fingerprint` of what they saw. No tool can do that. When an action is over, its words are deleted and the record stays.
 
 `src/adapters/mcp` only translates the catalogue to the Model Context Protocol, in `/v1/mcp` (with `?spaceId=` for a household or an organization), while the `mcp` flag is on. It needs the access token of a person, keeps nothing between requests and is private: opening it to others needs its own sign-in.
 

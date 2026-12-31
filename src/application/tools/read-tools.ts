@@ -9,7 +9,7 @@ import type { Memories } from '../memories.ts'
 import type { Search } from '../search.ts'
 import type { Entered } from '../spaces.ts'
 import { authorsIn, excerptOf, limit, moment, reference, referenceOutput, uuid } from './reference.ts'
-import { type Tool, tool } from './tool.ts'
+import { readTool, type Tool } from './tool.ts'
 
 interface Services {
   memories: Pick<Memories, 'get' | 'list'>
@@ -33,12 +33,11 @@ export function readTools({ memories, search, documents, members }: Services): T
   }
 
   return [
-    tool({
+    readTool({
       name: 'search_memories',
       title: 'Search memories',
       description:
         `Finds what the person saved, by meaning and by words, the best match first. Use it to answer any question about their life, their home or their work before saying that you don't know. With an empty list, try once with only the main word; if it is still empty, nothing saved answers: say so, don't guess. ${DATA}`,
-      access: 'read',
       input: z.strictObject({
         query: words(300).describe('What to look for, in the language of the person'),
         person: detail.describe('Only with this person'),
@@ -60,12 +59,11 @@ export function readTools({ memories, search, documents, members }: Services): T
       },
     }),
 
-    tool({
+    readTool({
       name: 'get_memory_sources',
       title: 'See where a memory comes from',
       description:
         `The whole text of one memory, what is known from it and where each thing is written: the text, a photo or the page of a document. Use it before stating a date, an amount or a warranty. Only what is \`confirmed\` is certain; if there are \`conflicts\`, ask the person and don't choose. ${DATA}`,
-      access: 'read',
       input: z.strictObject({ memoryId: uuid }),
       output: z.object({
         memory: referenceOutput,
@@ -102,12 +100,11 @@ export function readTools({ memories, search, documents, members }: Services): T
       },
     }),
 
-    tool({
+    readTool({
       name: 'get_pending_tasks',
       title: 'List what is to be done',
       description:
         `What the person still has to do, the soonest first and those without a date last. Use it for "what do I have today" or "what is overdue": compare each date with now. It is a list, not a search. ${DATA}`,
-      access: 'read',
       input: z.strictObject({
         from: moment.optional().describe('Only with a date from then on'),
         to: moment.optional().describe('Only with a date before then'),
@@ -127,12 +124,11 @@ export function readTools({ memories, search, documents, members }: Services): T
       },
     }),
 
-    tool({
+    readTool({
       name: 'get_related_memories',
       title: 'Find related memories',
       description:
         `Other memories about the same person, place, thing or customer as one that you already have, or that say something similar, with why. Use it to complete an answer. ${DATA}`,
-      access: 'read',
       input: z.strictObject({ memoryId: uuid, limit: limit(5) }),
       output: z.object({
         related: z.array(z.object({
@@ -165,12 +161,11 @@ export function readTools({ memories, search, documents, members }: Services): T
       },
     }),
 
-    tool({
+    readTool({
       name: 'search_documents',
       title: 'Search inside documents',
       description:
         `Looks for words inside the PDF, photos and audio of the memories, such as an invoice or a manual, and says in which page they are. Use it when the answer is in a paper and not in what the person wrote. It only knows the files that were already read. Cite the file and the page. ${DATA}`,
-      access: 'read',
       input: z.strictObject({ query: words(300).describe('Words that the document would have'), limit: limit(5) }),
       output: z.object({
         results: z.array(z.object({

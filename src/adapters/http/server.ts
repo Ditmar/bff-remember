@@ -5,6 +5,7 @@ import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
+import type { Actions } from '../../application/actions.ts'
 import type { Auth } from '../../application/auth.ts'
 import type { Companies } from '../../application/companies.ts'
 import type { Customers } from '../../application/customers.ts'
@@ -23,6 +24,7 @@ import type { Search } from '../../application/search.ts'
 import type { Spaces } from '../../application/spaces.ts'
 import type { Suggester } from '../../application/suggestions.ts'
 import type { Things } from '../../application/things.ts'
+import { actionRoutes } from './action-routes.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
 import { companyRoutes } from './company-routes.ts'
@@ -35,6 +37,7 @@ import { spaceRoutes } from './space-routes.ts'
 import { thingRoutes } from './thing-routes.ts'
 
 export interface Services {
+  actions: Actions
   auth: Auth
   companies: Companies
   customers: Customers
@@ -101,6 +104,7 @@ export async function createServer(services: Services, options: ServerOptions): 
   await app.register(memoryRoutes(services), { prefix: '/v1' })
   await app.register(documentRoutes(services, options.maxDocumentBytes), { prefix: '/v1' })
   await app.register(deviceRoutes(services), { prefix: '/v1' })
+  await app.register(actionRoutes(services), { prefix: '/v1' })
   await app.register(loanRoutes(services), { prefix: '/v1' })
   await app.register(thingRoutes(services), { prefix: '/v1' })
   await app.register(companyRoutes(services), { prefix: '/v1' })

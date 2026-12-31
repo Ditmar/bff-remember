@@ -29,6 +29,7 @@ model User {
   recorded        CustomerMessage[]
   createdDeals    Deal[]
   dealEvents      DealEvent[]
+  actions         Action[]
 
   @@map("users")
 }
@@ -51,6 +52,7 @@ model Space {
   departments Department[]
   products    Product[]
   customers   Customer[]
+  actions     Action[]
 
   @@map("spaces")
 }
@@ -560,4 +562,40 @@ model DealEvent {
 
   @@index([dealId, at])
   @@map("deal_events")
+}
+
+/// What an AI asked to write, and how it ended. When it is over it has no words of people.
+model Action {
+  id                String    @id @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  spaceId           String    @map("space_id") @db.Uuid
+  tool              String
+  /// The same request has the same one.
+  key               String
+  origin            String
+  requestHash       String    @map("request_hash")
+  args              Json?
+  /// What the person sees before saying yes.
+  proposal          Json?
+  /// The updated_at of the memory that it changes.
+  version           DateTime? @db.Timestamptz(3)
+  /// proposed, accepted, done, failed, cancelled or expired.
+  status            String
+  needsConfirmation Boolean   @map("needs_confirmation")
+  error             String?
+  /// It can be of one that no longer exists.
+  memoryId          String?   @map("memory_id") @db.Uuid
+  createdAt         DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt         DateTime  @map("expires_at") @db.Timestamptz(3)
+  confirmedAt       DateTime? @map("confirmed_at") @db.Timestamptz(3)
+  /// Whoever does it has it until then.
+  claimedUntil      DateTime? @map("claimed_until") @db.Timestamptz(3)
+  finishedAt        DateTime? @map("finished_at") @db.Timestamptz(3)
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space             Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId, createdAt])
+  @@index([spaceId])
+  @@map("actions")
 }
