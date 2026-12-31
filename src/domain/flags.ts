@@ -42,6 +42,11 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'People can create households, invite others and accept invitations. The app hides them while it is off, and nothing is deleted.',
   },
+  companies: {
+    enabled: false,
+    sentToApp: true,
+    description: 'People can create organizations, with their customers, products and orders. The app hides them while it is off, and nothing is deleted.',
+  },
   documents: {
     enabled: false,
     sentToApp: true,

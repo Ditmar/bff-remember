@@ -1,4 +1,5 @@
 import type { MemberRepository, ReceivedInvitation } from '../../application/ports.ts'
+import { AppError } from '../../domain/errors.ts'
 import type { Group, GroupChange } from '../../domain/member.ts'
 import type { SharedKind } from '../../domain/permissions.ts'
 import type { Role } from '../../domain/space.ts'
@@ -57,7 +58,7 @@ async function groupOf(db: Transaction, spaceId: string, now: Date): Promise<Gro
   const invitations = await db.invitation.findMany({ where: { spaceId, expiresAt: { gt: now } }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
   return {
     members: members
-      .map(({ userId, name, role, user }) => ({ userId, name, role: role as Role, email: user.email }))
+      .map(({ userId, name, role, departmentId, user }) => ({ userId, name, departmentId, role: role as Role, email: user.email }))
       .sort((a, b) => Number(b.role === 'owner') - Number(a.role === 'owner')),
     invitations: invitations.map(({ id, email, role, expiresAt }) => ({ id, email, role: role as Role, expiresAt })),
   }
@@ -71,6 +72,11 @@ async function apply(db: Transaction, spaceId: string, change: GroupChange, now:
       return void (await db.membership.updateMany({ where: { spaceId, userId: change.userId }, data: { role: change.role } }))
     case 'setName':
       return void (await db.membership.updateMany({ where: { spaceId, userId: change.userId }, data: { name: change.name } }))
+    case 'setDepartment': {
+      const { userId, departmentId } = change
+      if (departmentId && !(await db.department.count({ where: { id: departmentId, spaceId } }))) throw new AppError('not_found', "We couldn't find that department.")
+      return void (await db.membership.updateMany({ where: { spaceId, userId }, data: { departmentId } }))
+    }
     case 'join':
       return void (await db.membership.create({ data: { spaceId, ...change.member, createdAt: now } }))
     case 'uninvite':

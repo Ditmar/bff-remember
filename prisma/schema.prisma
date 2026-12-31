@@ -10,11 +10,11 @@ datasource db {
 }
 
 model User {
-  id              String         @id @default(uuid()) @db.Uuid
-  email           String         @unique
+  id              String            @id @default(uuid()) @db.Uuid
+  email           String            @unique
   /// When the person proved that the email is theirs, with a code. Null if they never did.
-  emailVerifiedAt DateTime?      @map("email_verified_at") @db.Timestamptz(3)
-  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  emailVerifiedAt DateTime?         @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions        Session[]
   memories        Memory[]
   memberships     Membership[]
@@ -25,6 +25,10 @@ model User {
   devices         Device[]
   notifications   Notification[]
   jobs            Job[]
+  customers       Customer[]
+  recorded        CustomerMessage[]
+  createdDeals    Deal[]
+  dealEvents      DealEvent[]
 
   @@map("users")
 }
@@ -43,22 +47,30 @@ model Space {
   members     Membership[]
   invitations Invitation[]
   memories    Memory[]
+  company     Company?
+  departments Department[]
+  products    Product[]
+  customers   Customer[]
 
   @@map("spaces")
 }
 
 model Membership {
-  spaceId   String        @map("space_id") @db.Uuid
-  userId    String        @map("user_id") @db.Uuid
+  spaceId      String        @map("space_id") @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
   /// See Role in src/domain/space.ts.
-  role      String
+  role         String
   /// What the others call them.
-  name      String?
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  space     Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  shares    MemoryShare[]
-  aliases   Alias[]
+  name         String?
+  departmentId String?       @map("department_id") @db.Uuid
+  /// Whether they see the customers that others look after. The database keeps it, from the role and the permissions of the company.
+  seesAll      Boolean       @default(true) @map("sees_all")
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  space        Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shares       MemoryShare[]
+  aliases      Alias[]
+  department   Department?   @relation(fields: [departmentId], references: [id], onDelete: SetNull)
 
   @@id([spaceId, userId])
   @@index([userId])
@@ -145,6 +157,8 @@ model Memory {
   visibility       String    @default("space")
   /// From then on, only who wrote it sees it.
   sharedUntil      DateTime? @map("shared_until") @db.Timestamptz(3)
+  /// The customer of a company that it is about. Always of the same space.
+  customerId       String?   @map("customer_id") @db.Uuid
   /// app, or the channel it came by.
   source           String    @default("app")
   /// The one of the message in that channel. The same message never makes two memories.
@@ -163,6 +177,7 @@ model Memory {
   nextIndexAt    DateTime                     @map("next_index_at") @db.Timestamptz(3)
   user           User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
   space          Space                        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  customer       Customer?                    @relation(fields: [customerId], references: [id], onDelete: SetNull)
   photos         Photo[]
   checklist      ChecklistItem[]
   shares         MemoryShare[]
@@ -175,6 +190,7 @@ model Memory {
   @@index([userId, createdAt, id])
   @@index([spaceId, createdAt, id])
   @@index([embeddingModel, nextIndexAt])
+  @@index([customerId])
   @@map("memories")
 }
 
@@ -401,4 +417,147 @@ model Delivery {
 
   @@id([notificationId, pushToken])
   @@map("deliveries")
+}
+
+/// How an organization works. Without a row, as in src/domain/company.ts.
+model Company {
+  spaceId     String @id @map("space_id") @db.Uuid
+  /// CompanySettings and PermissionTable: only what was changed.
+  settings    Json   @default("{}")
+  permissions Json   @default("{}")
+  space       Space  @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+
+  @@map("companies")
+}
+
+model Department {
+  id      String       @id @db.Uuid
+  spaceId String       @map("space_id") @db.Uuid
+  name    String
+  space   Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  members Membership[]
+
+  @@index([spaceId])
+  @@map("departments")
+}
+
+/// A product or a service.
+model Product {
+  id         String     @id @db.Uuid
+  spaceId    String     @map("space_id") @db.Uuid
+  name       String
+  unitPrice  Decimal?   @map("unit_price") @db.Decimal(16, 4)
+  currency   String
+  /// It is no longer sold. The orders that have it stay.
+  archivedAt DateTime?  @map("archived_at") @db.Timestamptz(3)
+  createdAt  DateTime   @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime   @map("updated_at") @db.Timestamptz(3)
+  space      Space      @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  lines      DealLine[]
+
+  @@index([spaceId])
+  @@map("products")
+}
+
+/// Someone who buys. They have no account, and are never a member.
+model Customer {
+  id            String            @id @db.Uuid
+  spaceId       String            @map("space_id") @db.Uuid
+  name          String
+  /// As +59175732654 when it is valid.
+  phone         String?
+  email         String?
+  note          String?
+  /// Who looks after them. Always a member.
+  responsibleId String?           @map("responsible_id") @db.Uuid
+  createdAt     DateTime          @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime          @map("updated_at") @db.Timestamptz(3)
+  space         Space             @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  responsible   User?             @relation(fields: [responsibleId], references: [id], onDelete: SetNull)
+  messages      CustomerMessage[]
+  deals         Deal[]
+  memories      Memory[]
+
+  @@unique([spaceId, phone])
+  @@index([responsibleId])
+  @@map("customers")
+}
+
+/// What was said with a customer. `fromCustomer` says who wrote it; `recordedBy`, which employee wrote it down.
+model CustomerMessage {
+  id           String      @id @db.Uuid
+  customerId   String      @map("customer_id") @db.Uuid
+  fromCustomer Boolean     @map("from_customer")
+  text         String
+  at           DateTime    @db.Timestamptz(3)
+  /// manual, or the channel it came by.
+  channel      String      @default("manual")
+  recordedBy   String?     @map("recorded_by") @db.Uuid
+  customer     Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  recorder     User?       @relation(fields: [recordedBy], references: [id], onDelete: SetNull)
+  deals        Deal[]
+  proves       DealEvent[]
+
+  @@index([customerId, at])
+  @@map("customer_messages")
+}
+
+/// A request, a quote and an order are the same one as it goes on: see src/domain/deal.ts.
+model Deal {
+  id         String           @id @db.Uuid
+  customerId String           @map("customer_id") @db.Uuid
+  status     String           @default("request")
+  statusAt   DateTime         @map("status_at") @db.Timestamptz(3)
+  currency   String
+  deliveryOn DateTime?        @map("delivery_on") @db.Date
+  paymentOn  DateTime?        @map("payment_on") @db.Date
+  paidAt     DateTime?        @map("paid_at") @db.Timestamptz(3)
+  note       String?
+  details    Json             @default("{}")
+  messageId  String?          @map("message_id") @db.Uuid
+  createdBy  String?          @map("created_by") @db.Uuid
+  createdAt  DateTime         @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime         @map("updated_at") @db.Timestamptz(3)
+  customer   Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  message    CustomerMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+  creator    User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  lines      DealLine[]
+  events     DealEvent[]
+
+  @@index([customerId])
+  @@map("deals")
+}
+
+model DealLine {
+  dealId      String   @map("deal_id") @db.Uuid
+  position    Int
+  productId   String?  @map("product_id") @db.Uuid
+  description String
+  quantity    Decimal  @db.Decimal(14, 3)
+  unitPrice   Decimal? @map("unit_price") @db.Decimal(16, 4)
+  deal        Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@id([dealId, position])
+  @@index([productId])
+  @@map("deal_lines")
+}
+
+/// What happened with it. Nothing changes these.
+model DealEvent {
+  id        String           @id @db.Uuid
+  dealId    String           @map("deal_id") @db.Uuid
+  kind      String
+  from      String?          @map("from_status")
+  to        String?          @map("to_status")
+  by        String?          @map("by_user") @db.Uuid
+  at        DateTime         @db.Timestamptz(3)
+  note      String?
+  messageId String?          @map("message_id") @db.Uuid
+  deal      Deal             @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  author    User?            @relation(fields: [by], references: [id], onDelete: SetNull)
+  message   CustomerMessage? @relation(fields: [messageId], references: [id], onDelete: SetNull)
+
+  @@index([dealId, at])
+  @@map("deal_events")
 }

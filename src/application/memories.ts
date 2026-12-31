@@ -24,6 +24,8 @@ export class Memories {
     private readonly clock: Clock = () => new Date(),
     /** What to do later with what someone wrote. It is saved with the memory. */
     private readonly plan: (memory: Memory, userId: string) => Promise<NewJob[]> = async () => [],
+    /** Refuses a customer that the person can't see there. */
+    private readonly checkCustomer: (place: Entered, customerId: string) => Promise<void> = async () => {},
   ) {}
 
   /**
@@ -42,6 +44,7 @@ export class Memories {
 
     if (!canWrite(place.space)) throw forbidden('You can only read in this space.')
     if (input.audience) await this.checkAudience(place, input.audience)
+    if (input.customerId) await this.checkCustomer(place, input.customerId)
     const memory = createMemory(id, place, input, this.clock())
     if (!(await this.repository.create(memory, [...jobs, ...(await this.plan(memory, memory.userId))]))) {
       const saved = await this.savedBefore(place, id, input)
@@ -70,6 +73,7 @@ export class Memories {
       if (current.userId !== userId) throw forbidden('Only who wrote it can choose who sees it.')
       await this.checkAudience(place, changes.audience)
     }
+    if (changes.customerId && changes.customerId !== current.customerId) await this.checkCustomer(place, changes.customerId)
     const edited = editMemory(current, changes, this.clock())
     const reindex = indexableContent(current) !== indexableContent(edited)
     await this.save(userId, edited, current, {

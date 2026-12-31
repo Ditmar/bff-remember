@@ -1,5 +1,9 @@
 import type { AudioType, Document, DocumentType, Page as FilePage, Reading, ReadingProblem } from '../domain/document.ts'
+import type { Company, CompanySettings, Department, Employee, PermissionTable } from '../domain/company.ts'
+import type { Customer, CustomerMessage, Product } from '../domain/customer.ts'
+import type { Deal, DealEvent, DealStatus } from '../domain/deal.ts'
 import type { Fact, FactSource, NewFact } from '../domain/fact.ts'
+import type { CustomerPulse, OverdueCommitment } from '../domain/follow-up.ts'
 import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
 import type { Alias, LoanNote } from '../domain/loans.ts'
@@ -34,6 +38,8 @@ export interface MemoryFilter {
   person?: string | undefined
   place?: string | undefined
   item?: string | undefined
+  /** About this customer of the company. */
+  customerId?: string | undefined
 }
 
 /** Which memories to look among. Together, all of them have to be met. */
@@ -482,4 +488,55 @@ export type Clock = () => Date
 export interface Logger {
   info(data: object, message: string): void
   error(data: object, message: string): void
+}
+
+/** `exists`: it was already there, and nothing changed. `changed`: someone else changed it after `seenAt`. */
+export type Written = 'saved' | 'exists' | 'changed'
+
+export interface CompanyRepository {
+  get(spaceId: string): Promise<Company>
+  saveSettings(spaceId: string, settings: CompanySettings): Promise<void>
+  savePermissions(spaceId: string, permissions: PermissionTable): Promise<void>
+  /** False if the id is of another company. */
+  saveDepartment(spaceId: string, department: Department): Promise<boolean>
+  removeDepartment(spaceId: string, id: string): Promise<void>
+  /** By name. */
+  products(spaceId: string): Promise<Product[]>
+  /** `seenAt`: null for a new one. */
+  saveProduct(spaceId: string, product: Product, seenAt: Date | null): Promise<Written>
+}
+
+/** Only those that the employee can see, in all of them. */
+export interface CustomerRepository {
+  /** By name. */
+  list(who: Employee, filter: { query?: string | undefined; cursor?: string | undefined; limit: number }): Promise<Page<Customer>>
+  get(who: Employee, id: string): Promise<Customer | null>
+  save(who: Employee, customer: Customer, seenAt: Date | null): Promise<Written | 'same_phone'>
+  delete(who: Employee, id: string): Promise<boolean>
+  /** The newest first. */
+  messages(who: Employee, customerId: string, before: Date | undefined, limit: number): Promise<CustomerMessage[]>
+  message(who: Employee, customerId: string, id: string): Promise<CustomerMessage | null>
+  addMessage(who: Employee, message: CustomerMessage): Promise<boolean>
+  pulse(who: Employee, now: Date): Promise<{ customers: CustomerPulse[]; commitments: OverdueCommitment[] }>
+}
+
+export interface DealFilter {
+  customerId?: string | undefined
+  statuses?: DealStatus[] | undefined
+  createdIn?: { from: Date; to: Date } | undefined
+  /** Agreed in those days, and it still is. */
+  soldIn?: { from: Date; to: Date } | undefined
+  paid?: boolean | undefined
+  limit: number
+}
+
+export interface DealRepository {
+  /** The newest first. */
+  list(who: Employee, filter: DealFilter): Promise<Deal[]>
+  get(who: Employee, id: string): Promise<Deal | null>
+  events(who: Employee, dealId: string): Promise<DealEvent[]>
+  /** With what happened, in one go. False if the id is taken. */
+  create(deal: Deal, event: DealEvent): Promise<boolean>
+  /** False if it changed after `seenAt`. */
+  save(who: Employee, deal: Deal, seenAt: Date, event: DealEvent): Promise<boolean>
 }

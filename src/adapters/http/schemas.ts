@@ -39,6 +39,7 @@ export const listQuery = z
     person: detailFilter.describe('Memories with this person, without minding capitals'),
     place: detailFilter.describe('…with this place'),
     item: detailFilter.describe('…with this item'),
+    customerId: z.uuid().toLowerCase().optional().describe('…about this customer'),
   })
   .refine((q) => !q.dueFrom || !q.dueTo || q.dueFrom < q.dueTo, {
     path: ['dueTo'],
@@ -115,6 +116,8 @@ export const audience = z
   .optional()
   .describe('Who sees it in a household or an organization, besides who wrote it. Without it, everyone in the space')
 
+const customer = z.uuid().toLowerCase().nullable().optional().describe('The customer it is about, in an organization')
+
 /** Whatever it is, it never stops a note from being saved. */
 const region = z
   .string()
@@ -134,6 +137,7 @@ export const newMemory = z.strictObject({
   language: language.optional(),
   mentionedDate,
   audience,
+  customerId: customer,
   region,
 })
 
@@ -148,6 +152,7 @@ export const memoryChanges = z
     language: language.optional(),
     mentionedDate,
     audience,
+    customerId: customer,
     updatedAt: date.describe('As last received. If the memory has changed since then, the answer is 409'),
   })
   .refine((c) => Object.keys(c).length > 1, 'Send at least one change.')
@@ -241,6 +246,7 @@ export const memoryOutput = z.object({
     .optional()
     .describe('Missing if nothing says that there is one, or if what is said clashes: see `conflicts`'),
   conflicts: z.array(z.string()).optional().describe('Kinds of `facts` with several values when only one can be right: ask, never choose'),
+  customerId: z.string().optional(),
   shared: z
     .object({
       spaceId: z.string(),
@@ -318,6 +324,7 @@ export const memberOutput = z.object({
   email: z.string(),
   name: z.string().nullable().describe('What the others call them. null: show the email'),
   role: z.enum(roles),
+  departmentId: z.string().nullable().describe('Only in an organization'),
   isYou: z.boolean(),
 })
 
@@ -400,6 +407,7 @@ export async function present(m: Memory, userId: string, urlOf: PhotoUrl, docume
     updatedAt: m.updatedAt.toISOString(),
     checklist: m.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt: completedAt?.toISOString() ?? null })),
     mentionedDate: m.mentionedDate && { at: m.mentionedDate.at.toISOString(), hasTime: m.mentionedDate.hasTime },
+    ...(m.customerId && { customerId: m.customerId }),
     ...(documents.length && { documents }),
     ...presentFacts(m),
     ...(warranty && { warranty }),

@@ -14,6 +14,9 @@ import { LibPhoneNumbers } from './adapters/phones/libphonenumber.ts'
 import { S3PhotoStorage } from './adapters/storage/s3.ts'
 import { createServer } from './adapters/http/server.ts'
 import { PrismaAiCalls } from './adapters/persistence/prisma-ai-calls.ts'
+import { PrismaCompanies } from './adapters/persistence/prisma-companies.ts'
+import { PrismaCustomers } from './adapters/persistence/prisma-customers.ts'
+import { PrismaDeals } from './adapters/persistence/prisma-deals.ts'
 import { PrismaDocuments } from './adapters/persistence/prisma-documents.ts'
 import { PrismaFacts } from './adapters/persistence/prisma-facts.ts'
 import { PrismaFlags } from './adapters/persistence/prisma-flags.ts'
@@ -28,6 +31,9 @@ import { PrismaSpaces } from './adapters/persistence/prisma-spaces.ts'
 import { connect } from './adapters/persistence/prisma.ts'
 import { Ai } from './application/ai.ts'
 import { Auth } from './application/auth.ts'
+import { Companies } from './application/companies.ts'
+import { Customers } from './application/customers.ts'
+import { Deals } from './application/deals.ts'
 import { Devices } from './application/devices.ts'
 import { Documents } from './application/documents.ts'
 import { Facts } from './application/facts.ts'
@@ -112,7 +118,12 @@ export async function compose(
     jobs.notify()
     cleaner.notify()
   }
-  const memories: Memories = new Memories(repository, spaces, notify, clock, reader.plan)
+  const phones = overrides.phones ?? new LibPhoneNumbers()
+  const companyRepository = new PrismaCompanies(db)
+  const customerRepository = new PrismaCustomers(db)
+  const companies = new Companies(spaces, companyRepository, flags, clock)
+  const customers = new Customers(companies, customerRepository, companyRepository, spaces, phones, clock)
+  const memories: Memories = new Memories(repository, spaces, notify, clock, reader.plan, customers.check)
   jobs.on(READ_MEMORY, reader.read)
   const documentRepository = new PrismaDocuments(db, clock)
   const inspector = new WorkerInspector()
@@ -133,6 +144,9 @@ export async function compose(
   const server = await createServer(
     {
       auth,
+      companies,
+      customers,
+      deals: new Deals(companies, new PrismaDeals(db), customerRepository, companyRepository, clock),
       devices: new Devices(notifications, clock),
       facts,
       loans: new Loans(loanRepository),
@@ -146,7 +160,7 @@ export async function compose(
       ),
       fileReader,
       memories,
-      suggester: new Suggester(flags, intents, overrides.phones ?? new LibPhoneNumbers(), logger),
+      suggester: new Suggester(flags, intents, phones, logger),
       spaces,
       search: new Search(repository, embeddings, logger),
       checkHealth: async () => {

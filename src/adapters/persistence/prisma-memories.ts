@@ -50,11 +50,11 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const created = await this.db.$queryRaw<{ id: string }[]>`
       WITH saved AS (
         INSERT INTO memories (id, user_id, space_id, text, person, place, item, is_task, due_at, due_has_time, completed_at,
-          mentioned_at, mentioned_has_time, language, visibility, shared_until, source, source_id, created_at, updated_at, next_index_at)
+          mentioned_at, mentioned_has_time, language, visibility, shared_until, customer_id, source, source_id, created_at, updated_at, next_index_at)
         SELECT ${m.id}::uuid, ${m.userId}::uuid, ${m.spaceId}::uuid, ${c.text}, ${c.person}, ${c.place}, ${c.item}, ${c.isTask}::boolean,
           ${c.dueAt}::timestamptz, ${c.dueHasTime}::boolean, ${c.completedAt}::timestamptz,
           ${c.mentionedAt}::timestamptz, ${c.mentionedHasTime}::boolean, ${c.language},
-          ${c.visibility}, ${c.sharedUntil}::timestamptz, ${m.source.type}, ${m.source.id}, ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
+          ${c.visibility}, ${c.sharedUntil}::timestamptz, ${m.customerId}::uuid, ${m.source.type}, ${m.source.id}, ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
         WHERE ${canSaveIn(m.spaceId, m.userId)}
         ON CONFLICT DO NOTHING
         RETURNING id
@@ -121,6 +121,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       ...(filter.person && { person: same(filter.person) }),
       ...(filter.place && { place: same(filter.place) }),
       ...(filter.item && { item: same(filter.item) }),
+      ...(filter.customerId && { customerId: filter.customerId }),
     }
     const cursor = filter.cursor === undefined ? undefined : parseCursor(filter.cursor)
     if (filter.dateFrom || filter.dateTo) return this.listByDate(userId, base, filter, cursor)
@@ -211,7 +212,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
           completed_at = ${c.completedAt}::timestamptz, mentioned_at = ${c.mentionedAt}::timestamptz,
           mentioned_has_time = ${c.mentionedHasTime}::boolean, language = ${c.language},
           visibility = ${c.visibility}, shared_until = ${c.sharedUntil}::timestamptz,
-          updated_at = ${c.updatedAt}::timestamptz${reindex}
+          customer_id = ${m.customerId}::uuid, updated_at = ${c.updatedAt}::timestamptz${reindex}
         WHERE m.id = ${m.id}::uuid AND m.updated_at = ${readAt}::timestamptz AND ${allows(changed.action, userId, this.clock())}
         RETURNING id
       )${checklist}${audience}${facts}${withJobs(jobs)}
@@ -352,6 +353,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       id: r.id,
       userId: r.userId,
       spaceId: r.spaceId,
+      customerId: r.customerId,
       audience: { visibility: r.visibility as Visibility, with: r.shares.map(({ userId }) => userId), until: r.sharedUntil },
       text: r.text,
       person: r.person,

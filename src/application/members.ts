@@ -50,10 +50,12 @@ export class Members {
     })
   }
 
-  async edit(userId: string, spaceId: string, memberId: string, { role, name }: { role?: Role | undefined; name?: string | null | undefined }): Promise<void> {
+  async edit(userId: string, spaceId: string, memberId: string, { role, name, departmentId }: { role?: Role | undefined; name?: string | null | undefined; departmentId?: string | null | undefined }): Promise<void> {
     await this.change(userId, spaceId, (space, group) => {
       if (name !== undefined && memberId !== userId) throw new AppError('forbidden', 'Each person chooses their own name.')
+      if (departmentId !== undefined && !canManage(space)) throw new AppError('forbidden', "You can't change what others do here.")
       return [
+        ...(departmentId === undefined ? [] : [{ do: 'setDepartment' as const, userId: memberId, departmentId }]),
         ...(role === undefined ? [] : changeRole(space, group, memberId, role)),
         ...(name === undefined ? [] : [{ do: 'setName' as const, userId, name }]),
       ]
@@ -98,7 +100,7 @@ export class Members {
       if (!invitation) throw notInvited()
       const isHere = members.some(({ userId }) => userId === identity.id)
       return [
-        ...(isHere ? [] : [{ do: 'join' as const, member: { userId: identity.id, name, role: invitation.role } }]),
+        ...(isHere ? [] : [{ do: 'join' as const, member: { userId: identity.id, name, role: invitation.role, departmentId: null } }]),
         { do: 'uninvite', id },
       ]
     })
@@ -128,7 +130,7 @@ export class Members {
   }
 
   private async checkOn(kind: SharedKind): Promise<void> {
-    if (kind !== 'household' || !(await this.flags.isOn('households'))) throw new AppError('feature_off', 'This is not available right now.')
+    if (!(await this.flags.isOn(kind === 'household' ? 'households' : 'companies'))) throw new AppError('feature_off', 'This is not available right now.')
   }
 
   private async checkVerified(userId: string): Promise<void> {

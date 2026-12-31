@@ -8,6 +8,8 @@ export interface Member {
   /** What the others call them. Null if nobody said it. */
   name: string | null
   role: Role
+  /** Of the company. */
+  departmentId: string | null
 }
 
 /** Whoever signs in with that email can take it. */
@@ -29,6 +31,7 @@ export type GroupChange =
   | { do: 'rename'; name: string }
   | { do: 'setRole'; userId: string; role: Role }
   | { do: 'setName'; userId: string; name: string | null }
+  | { do: 'setDepartment'; userId: string; departmentId: string | null }
   | { do: 'join'; member: Omit<Member, 'email'> }
   | { do: 'remove'; userId: string }
   | { do: 'invite'; invitation: Invitation; by: string }

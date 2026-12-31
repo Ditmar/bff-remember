@@ -47,13 +47,16 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `POST /v1/memories/:id/files/:fileId/read` | Read it again, if it could not be read |
 | `GET /v1/loans` | What is lent and borrowed, and what has to be asked |
 | `GET/POST /v1/aliases`, `DELETE /v1/aliases/:id` | Other names that a person uses for someone or something |
-| `GET`, `POST /v1/spaces` | The spaces of the person: the personal one, households and organizations. Create a household |
+| `GET`, `POST /v1/spaces` | The spaces of the person: the personal one, households and organizations. Create a household or an organization |
 | `GET`, `PATCH /v1/spaces/:id` | Who is in it, and change its name |
 | `PATCH`, `DELETE /v1/spaces/:id/members/:userId` | Change what someone can do or what they are called; take them out, or leave |
 | `POST /v1/spaces/:id/invitations`, `DELETE …/:invitationId` | Invite an email, or change your mind |
 | `GET /v1/invitations`, `POST /v1/invitations/:id/accept` and `/decline` | The invitations that the person got |
 | `POST /v1/memories/:id/move` | To another space, or for other people |
 | `POST /v1/memories/:id/facts` | Something that a person knows of a thing, such as when it was bought |
+| `GET`, `PATCH /v1/spaces/:id/company` | How a company works: settings, permissions and departments |
+| `/v1/spaces/:id/departments`, `/products`, `/customers`, `/customers/:id/messages`, `/deals` | What it has. See [Companies](#companies) |
+| `GET /v1/spaces/:id/follow-ups`, `/report` | What needs attention, and what was sold |
 | `GET /v1/things` | The things of a space, with their warranty and all their memories |
 | `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `dateFrom` and `dateTo` for everything of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
@@ -87,6 +90,18 @@ Each memory is in one space: the personal one of someone, a household or an orga
 - A household always has an owner. Whoever leaves takes what they had not shared with everyone: it goes to their personal space. The rest stays. The last one takes everything of theirs, and the household is deleted.
 - The things of a space have no table: they are its memories, put together by item, product and aliases, as the person who asks can see them. One is listed when some memory of it has a document or says when it was bought, its warranty, brand, model or serial number, so a note about where the keys are is not a thing of the house. Who can see the end of a warranty is warned once, 30 days before.
 - A server from before spaces works with the migrated database. To undo the migration anyway, see `prisma/rollback`.
+
+## Companies
+
+An organization is a space with customers, products and orders, while the `companies` flag is on. There is one program for all trades: what changes from one to another is in its settings (`src/domain/company.ts`): currency, time zone, what it writes down of each order (up to 8 `fields`, such as the plate of a car) and after how long something needs attention.
+
+- **Permissions**: `see_all`, `sell`, `confirm`, `products`, `reports` and `delete`. Each company can change them for each role, except for the owners and administrators. Without `see_all`, a person only knows of the customers they look after; `customersOf` in `access.ts` is in every query. They are read in each request, so a change works at once. What everyone can see but is about a customer is also hidden from who can't see that customer: the database keeps it in `memberships.sees_all`.
+- **Customers are never members.** `fromCustomer` says who said something, and `recordedBy` which employee wrote it down.
+- **A request, a quote and an order are one deal** that goes on: `request` → `quoted` → `agreed` → `delivered`, or `lost`. To be agreed, someone has to say how the customer confirmed it, or choose their message. After that its lines don't change. `deal_events` keeps all that happened, and nothing edits it.
+- **Amounts are text**, such as `"1250.50"`, worked out with whole numbers (`src/domain/money.ts`). Currencies are never added together.
+- **Reading an order** (`src/domain/order-reader.ts`) uses rules, in Spanish and English, and creates nothing: a person decides.
+- **Follow-ups** are worked out each time from what the person can see. Nothing is ever sent to a customer.
+- A memory can have a `customerId`: that is how a company keeps commitments, with their dates, warnings and documents.
 
 ## Facts and jobs
 

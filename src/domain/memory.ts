@@ -44,6 +44,8 @@ export interface Memory {
   userId: string
   spaceId: string
   audience: Audience
+  /** The customer of a company that it is about. */
+  customerId: string | null
   /** The person's own words. Never rewritten. */
   text: string
   person: string | null
@@ -83,6 +85,7 @@ export interface MemoryInput {
   language?: Language | undefined
   mentionedDate?: MentionedDate | null | undefined
   audience?: Audience | undefined
+  customerId?: string | null | undefined
   source?: MemorySource | undefined
 }
 
@@ -100,6 +103,7 @@ export function createMemory(
     userId,
     spaceId,
     audience: input.audience ?? EVERYONE,
+    customerId: input.customerId ?? null,
     text: input.text,
     person: input.person ?? null,
     place: input.place ?? null,
@@ -129,6 +133,7 @@ export function editMemory(current: Memory, changes: MemoryChanges, now: Date): 
     item: changes.item === undefined ? current.item : changes.item,
     language: changes.language ?? current.language,
     audience: changes.audience ?? current.audience,
+    customerId: changes.customerId === undefined ? current.customerId : changes.customerId,
     checklist: changes.checklist ? listOf(changes.checklist, current.checklist, now) : current.checklist,
     updatedAt: now,
   }

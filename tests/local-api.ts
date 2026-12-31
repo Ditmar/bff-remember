@@ -1,7 +1,7 @@
 /**
  * The real server, `src/main.ts`, ready to try the app against it without
  * Docker, keys, email or a real photo storage. Everything is lost on closing it.
- *   npx tsx tests/local-api.ts          on port 3333, with suggestions and households
+ *   npx tsx tests/local-api.ts          on port 3333, with suggestions, households and companies
  *   npx tsx tests/local-api.ts --off    without them
  * It never reads .env. The login codes are printed in the terminal.
  */
@@ -21,12 +21,13 @@ interface Options {
   mentionedDates?: boolean
   /** Households, documents and reading what memories say, without any AI. */
   households?: boolean
+  companies?: boolean
   webOrigins?: string
   /** The folder of the API, if it is another version of it. */
   root?: string
 }
 
-export async function startLocalApi({ port = 0, suggestions = true, mentionedDates = true, households = false, webOrigins = '', root = join(import.meta.dirname, '..') }: Options = {}) {
+export async function startLocalApi({ port = 0, suggestions = true, mentionedDates = true, households = false, companies = false, webOrigins = '', root = join(import.meta.dirname, '..') }: Options = {}) {
   const database = await startDatabase(root)
   const storage = await startPhotoStorage()
   const usedPort = port || (await freePort())
@@ -51,6 +52,7 @@ export async function startLocalApi({ port = 0, suggestions = true, mentionedDat
       // An API from before this flag does not start with its variable.
       ...(suggestions && { FLAG_SUGGESTIONS: 'on' }),
       ...(households && { FLAG_HOUSEHOLDS: 'on', FLAG_DOCUMENTS: 'on', FLAG_FACT_READING: 'on' }),
+      ...(companies && { FLAG_COMPANIES: 'on' }),
       ...(!mentionedDates && { FLAG_MENTIONED_DATES: 'off' }),
     },
   })
@@ -123,7 +125,7 @@ if (process.argv[1] === import.meta.filename) {
   const { values } = parseArgs({
     options: { off: { type: 'boolean' }, port: { type: 'string', default: '3333' }, origins: { type: 'string', default: 'http://localhost:8081' }, root: { type: 'string' } },
   })
-  const api = await startLocalApi({ port: Number(values.port), suggestions: !values.off, households: !values.off, webOrigins: values.origins, ...(values.root && { root: values.root }) })
+  const api = await startLocalApi({ port: Number(values.port), suggestions: !values.off, households: !values.off, companies: !values.off, webOrigins: values.origins, ...(values.root && { root: values.root }) })
   console.log(`Ready on ${api.url}. Press Ctrl+C to close it.`)
   let written = 0
   const timer = setInterval(() => {

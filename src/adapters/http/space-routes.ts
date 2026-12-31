@@ -37,10 +37,10 @@ export function spaceRoutes({ members, spaces, identity }: Services): FastifyPlu
       {
         schema: {
           ...base,
-          summary: 'Create a household. The email of the person has to be verified',
+          summary: 'Create a household or an organization. The email of the person has to be verified',
           body: z.strictObject({
             id: uuid.optional().describe('UUID made by the app; makes retries safe'),
-            kind: z.literal('household'),
+            kind: z.enum(['household', 'organization']),
             name: spaceName,
             memberName: personName.default(null),
           }),
@@ -65,7 +65,7 @@ export function spaceRoutes({ members, spaces, identity }: Services): FastifyPlu
           ...base,
           summary: 'Change what someone can do or, of oneself, the name',
           params: memberParams,
-          body: z.strictObject({ role: z.enum(roles).optional(), name: personName.optional() }),
+          body: z.strictObject({ role: z.enum(roles).optional(), name: personName.optional(), departmentId: uuid.nullable().optional() }),
           response: oneSpace,
         },
       },
