@@ -34,6 +34,7 @@ export interface Request {
  */
 export class Actions {
   private readonly writers = new Map<string, Writer>()
+  private accepted: (action: Action) => Promise<void> = async () => {}
 
   constructor(
     private readonly repository: ActionRepository,
@@ -43,6 +44,11 @@ export class Actions {
 
   add(writer: Writer): void {
     this.writers.set(writer.name, writer)
+  }
+
+  /** To know what the person said yes to, once it is done. */
+  whenAccepted(listener: (action: Action) => Promise<void>): void {
+    this.accepted = listener
   }
 
   async request(place: Entered, tool: string, args: unknown, { key, origin }: Request): Promise<Action> {
@@ -156,6 +162,8 @@ export class Actions {
       await this.repository.finish(id, { status: 'failed', error: error.code }, this.clock())
       throw error
     }
-    return this.get(userId, id)
+    const done = await this.get(userId, id)
+    if (done.needsConfirmation) await this.accepted(done)
+    return done
   }
 }

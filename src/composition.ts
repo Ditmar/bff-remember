@@ -17,6 +17,7 @@ import { createServer } from './adapters/http/server.ts'
 import { mcpRoutes } from './adapters/mcp/routes.ts'
 import { PrismaAiCalls } from './adapters/persistence/prisma-ai-calls.ts'
 import { PrismaCompanies } from './adapters/persistence/prisma-companies.ts'
+import { SimulatedChannel } from './adapters/channels/simulated.ts'
 import { PrismaCustomers } from './adapters/persistence/prisma-customers.ts'
 import { PrismaDeals } from './adapters/persistence/prisma-deals.ts'
 import { PrismaDocuments } from './adapters/persistence/prisma-documents.ts'
@@ -34,7 +35,9 @@ import { connect } from './adapters/persistence/prisma.ts'
 import { Ai } from './application/ai.ts'
 import { Auth } from './application/auth.ts'
 import { Companies } from './application/companies.ts'
+import { CustomerChat } from './application/customer-chat.ts'
 import { Customers } from './application/customers.ts'
+import { ReplyProposer } from './application/reply-proposer.ts'
 import { Deals } from './application/deals.ts'
 import { Devices } from './application/devices.ts'
 import { Documents } from './application/documents.ts'
@@ -59,6 +62,7 @@ import { Spaces } from './application/spaces.ts'
 import { Things } from './application/things.ts'
 import { Agent } from './application/agent/agent.ts'
 import { Assistant } from './application/agent/assistant.ts'
+import { Chat } from './application/chat.ts'
 import { Conversations, FORGET_CHAT } from './application/conversations.ts'
 import { PrismaConversations } from './adapters/persistence/prisma-conversations.ts'
 import { writeTools } from './application/tools/write-tools.ts'
@@ -138,6 +142,7 @@ export async function compose(
   const phones = overrides.phones ?? new LibPhoneNumbers()
   const companyRepository = new PrismaCompanies(db)
   const customerRepository = new PrismaCustomers(db)
+  const dealRepository = new PrismaDeals(db)
   const companies = new Companies(spaces, companyRepository, flags, clock)
   const customers = new Customers(companies, customerRepository, companyRepository, spaces, phones, clock)
   const memories: Memories = new Memories(repository, spaces, notify, clock, reader.plan, customers.check)
@@ -174,18 +179,21 @@ export async function compose(
     steps: config.AGENT_MAX_STEPS, toolCalls: config.AGENT_MAX_TOOL_CALLS, timeoutMs: config.AGENT_TIMEOUT_SECONDS * 1_000, budget: config.AGENT_TASK_BUDGET_USD,
   }, logger)
   const assistant = new Assistant(toolbox, agent, flags, clock)
-  const conversations = new Conversations(new PrismaConversations(db, clock), assistant, spaces, memories, members, flags, {
+  const conversations = new Conversations({ repository: new PrismaConversations(db, clock), assistant, actions, spaces, memories, members, flags, logger }, {
     context: { messages: config.CHAT_CONTEXT_MESSAGES, minutes: config.CHAT_CONTEXT_MINUTES }, retentionDays: config.CHAT_RETENTION_DAYS, claimMs: (config.AGENT_TIMEOUT_SECONDS + 30) * 1_000,
-  }, logger, clock)
+  }, clock)
+  actions.whenAccepted(conversations.accepted)
   jobs.on(FORGET_CHAT, conversations.forget)
 
   const server = await createServer(
     {
       actions,
       auth,
+      chat: new Chat(conversations, actions),
       companies,
       customers,
-      deals: new Deals(companies, new PrismaDeals(db), customerRepository, companyRepository, clock),
+      customerChat: new CustomerChat(customers, customerRepository, new SimulatedChannel(), new ReplyProposer(dealRepository, companyRepository, ai, logger), flags, clock),
+      deals: new Deals(companies, dealRepository, customerRepository, companyRepository, clock),
       devices: new Devices(notifications, clock),
       facts,
       loans: new Loans(loanRepository),

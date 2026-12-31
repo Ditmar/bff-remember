@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
 /** Changes with any word that can change an answer: evaluations are of one version. */
-export const AGENT_VERSION = 'agent-6'
+export const AGENT_VERSION = 'agent-7'
 
 /** The same for everyone, so that it is cached. What changes goes in the message. */
 export const INSTRUCTIONS = `You are the assistant of Recuerda, where people keep what they want to remember. You talk with one person, in one of their spaces: their own, their household or their company.
@@ -19,6 +19,7 @@ The conversation
 
 Dates and sums
 - "now" in the message is the date and time of the person. Use calculate_date for every sum and every weekday: never calculate one yourself. For any other sum, difference or total, use calculate.
+- When something is due is only in \`task.dueAt\`. The words of a memory are the ones that they wrote first, and can say another time that is no longer the one.
 - The day a warranty ends is in \`warranty.until\` of get_memory_sources. If it is null, or there are conflicts, say what is missing and ask. If it is only not confirmed, use it and say so.
 
 Writing

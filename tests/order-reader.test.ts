@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { add, multiply, readAmount } from '../src/domain/money.ts'
+import { add, moneyInWords, multiply, readAmount } from '../src/domain/money.ts'
 import { type KnownProduct, readDay, readOrder } from '../src/domain/order-reader.ts'
 
 /** A Monday. */
@@ -25,6 +25,7 @@ test('amounts are exact', () => {
   expect(['1.250,50', '1,250.50', '1.250', '1250', '25,5', '0.125', '1.250.000', 'x', '1,2,3'].map(readAmount)).toEqual([
     '1250.5', '1250.5', '1250', '1250', '25.5', '0.125', '1250000', null, '12.3',
   ])
+  expect([moneyInWords('1250.5', 'BOB', 'es'), moneyInWords('1250.5', 'BOB', 'en'), moneyInWords('1000000', 'USD', 'es'), moneyInWords('0.125', 'PEN', 'es')]).toEqual(['Bs 1.250,50', 'Bs 1,250.50', '$us 1.000.000', 'PEN 0,125'])
 })
 
 describe('an order in a message', () => {

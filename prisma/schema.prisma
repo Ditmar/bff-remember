@@ -501,6 +501,11 @@ model CustomerMessage {
   /// manual, or the channel it came by.
   channel      String      @default("manual")
   recordedBy   String?     @map("recorded_by") @db.Uuid
+  /// Of what was sent by a channel: sent, delivered, read or failed.
+  delivery     String?
+  buttons      String[]    @default([])
+  /// To know which is first of two with the same time.
+  arrival      BigInt      @default(autoincrement())
   customer     Customer    @relation(fields: [customerId], references: [id], onDelete: Cascade)
   recorder     User?       @relation(fields: [recordedBy], references: [id], onDelete: SetNull)
   deals        Deal[]

@@ -74,11 +74,12 @@ const customerOutput = z.object({
   id: z.string(), name: z.string(), phone: z.string().nullable(), email: z.string().nullable(), note: z.string().nullable(),
   responsibleId: z.string().nullable(), createdAt: z.string(), updatedAt: z.string(), lastMessageAt: z.string().nullable(),
 })
-const messageOutput = z.object({
+export const messageOutput = z.object({
   id: z.string(), fromCustomer: z.boolean().describe('false: someone of the company said it'), text: z.string(), at: z.string(),
   channel: z.string().describe('`manual`: an employee wrote it down'), recordedBy: z.string().nullable(),
+  delivery: z.enum(['sent', 'delivered', 'read', 'failed']).nullable().describe('Of what was sent by a channel'), buttons: z.array(z.string()).describe('What the customer could press'),
 })
-const orderOutput = z
+export const orderOutput = z
   .object({ lines: z.array(lineOutput), currency: z.string(), total: z.string().nullable(), deliveryOn: z.string().nullable() })
   .nullable()
   .describe('What the customer seems to ask for. It creates nothing: a person decides')
@@ -97,8 +98,8 @@ const showDeal = (deal: Deal) => ({
 const showWhole = ({ deal, events }: { deal: Deal; events: DealEvent[] }) => ({ deal: showDeal(deal), events: events.map((one) => ({ ...one, at: one.at.toISOString() })) })
 const showProduct = ({ archivedAt, updatedAt, ...product }: Product) => ({ ...product, archived: archivedAt !== null, updatedAt: updatedAt.toISOString() })
 const showCustomer = (one: Customer) => ({ ...one, createdAt: one.createdAt.toISOString(), updatedAt: one.updatedAt.toISOString(), lastMessageAt: iso(one.lastMessageAt) })
-const showMessage = (one: CustomerMessage) => ({ ...one, at: one.at.toISOString() })
-const showOrder = (order: OrderRead | null) => order && { ...order, lines: order.lines.map(showLine), total: totalOf(order.lines) }
+export const showMessage = (one: CustomerMessage) => ({ ...one, at: one.at.toISOString() })
+export const showOrder = (order: OrderRead | null) => order && { ...order, lines: order.lines.map(showLine), total: totalOf(order.lines) }
 const showCompany = ({ company, who }: AtWork) => ({ ...company, can: [...who.can] })
 
 export function companyRoutes({ companies, customers, deals, identity }: Services): FastifyPluginAsync {

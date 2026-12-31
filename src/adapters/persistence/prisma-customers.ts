@@ -1,12 +1,13 @@
 import type { CustomerRepository, Page } from '../../application/ports.ts'
 import type { Employee } from '../../domain/company.ts'
+import type { Delivery } from '../../domain/channel.ts'
 import type { Customer, CustomerMessage } from '../../domain/customer.ts'
 import type { CustomerPulse, OverdueCommitment } from '../../domain/follow-up.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
 import { customersOf, visibleTo } from './access.ts'
 import type { PrismaClient } from './prisma.ts'
 
-const lastMessage = { messages: { orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 1 } } satisfies Prisma.CustomerInclude
+const lastMessage = { messages: { orderBy: [{ at: 'desc' }, { arrival: 'desc' }], take: 1 } } satisfies Prisma.CustomerInclude
 type Row = Prisma.CustomerGetPayload<{ include: typeof lastMessage }>
 
 export class PrismaCustomers implements CustomerRepository {
@@ -55,21 +56,35 @@ export class PrismaCustomers implements CustomerRepository {
     return (await this.db.customer.deleteMany({ where: { AND: [customersOf(who), { id }] } })).count > 0
   }
 
-  async messages(...[who, customerId, before, limit]: Parameters<CustomerRepository['messages']>): Promise<CustomerMessage[]> {
+  async messages(...[who, customerId, before, limit, channel]: Parameters<CustomerRepository['messages']>): Promise<CustomerMessage[]> {
     const rows = await this.db.customerMessage.findMany({
-      where: { customerId, customer: customersOf(who), ...(before && { at: { lt: before } }) }, orderBy: [{ at: 'desc' }, { id: 'desc' }], take: limit,
+      where: { customerId, customer: customersOf(who), ...(before && { at: { lt: before } }), ...(channel && { channel }) }, orderBy: [{ at: 'desc' }, { arrival: 'desc' }], take: limit,
     })
-    return rows
+    return rows.map(messageOf)
   }
 
   async message(who: Employee, customerId: string, id: string): Promise<CustomerMessage | null> {
-    return this.db.customerMessage.findFirst({ where: { id, customerId, customer: customersOf(who) } })
+    const row = await this.db.customerMessage.findFirst({ where: { id, customerId, customer: customersOf(who) } })
+    return row && messageOf(row)
   }
 
   async addMessage(who: Employee, message: CustomerMessage): Promise<boolean> {
     // Asked again here: someone may have just stopped looking after them.
     if (!(await this.db.customer.count({ where: { AND: [customersOf(who), { id: message.customerId }] } }))) return false
     return (await this.db.customerMessage.createMany({ data: message, skipDuplicates: true })).count > 0
+  }
+
+  async lastReceived(who: Employee, customerId: string, channel: string): Promise<Date | null> {
+    const last = await this.db.customerMessage.findFirst({ where: { customerId, channel, fromCustomer: true, customer: customersOf(who) }, orderBy: { at: 'desc' }, select: { at: true } })
+    return last?.at ?? null
+  }
+
+  async setDelivery(id: string, known: Delivery | null, delivery: Delivery): Promise<void> {
+    await this.db.customerMessage.updateMany({ where: { id, delivery: known }, data: { delivery } })
+  }
+
+  async clearMessages(who: Employee, customerId: string, channel: string): Promise<void> {
+    await this.db.customerMessage.deleteMany({ where: { customerId, channel, customer: customersOf(who) } })
   }
 
   async pulse(who: Employee, now: Date): Promise<{ customers: CustomerPulse[]; commitments: OverdueCommitment[] }> {
@@ -88,6 +103,8 @@ export class PrismaCustomers implements CustomerRepository {
     }
   }
 }
+
+const messageOf = ({ arrival: _, ...row }: Omit<CustomerMessage, 'delivery'> & { delivery: string | null; arrival: bigint }): CustomerMessage => ({ ...row, delivery: row.delivery as Delivery | null })
 
 const customerOf = ({ id, name, phone, email, note, responsibleId, createdAt, updatedAt, messages: [last] }: Row): Customer => ({
   id, name, phone, email, note, responsibleId, createdAt, updatedAt, lastMessageAt: last?.at ?? null,

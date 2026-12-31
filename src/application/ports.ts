@@ -1,4 +1,6 @@
-import type { Channel, ChatMessage, ChatReference } from '../domain/conversation.ts'
+import type { ChannelLimits } from '../domain/channel-limits.ts'
+import type { Channel, Delivery } from '../domain/channel.ts'
+import type { ChatMessage, ChatReference } from '../domain/conversation.ts'
 import type { Action as AskedAction } from '../domain/action.ts'
 import type { AudioType, Document, DocumentType, Page as FilePage, Reading, ReadingProblem } from '../domain/document.ts'
 import type { Company, CompanySettings, Department, Employee, PermissionTable } from '../domain/company.ts'
@@ -431,6 +433,14 @@ export interface ReplyDetails {
 
 export type StoredMessage = ChatMessage & { reply: ReplyDetails | null; references: ChatReference[] }
 
+/** A memory of a conversation, as it is now. */
+export interface Looked {
+  version: Date
+  text: string
+  /** While it is still to be done. */
+  due: { at: Date; hasTime: boolean } | null
+}
+
 export interface ConversationRepository {
   /** The one of that person in that space and channel. */
   open(place: Place, channel: Channel, now: Date): Promise<string>
@@ -448,7 +458,9 @@ export interface ConversationRepository {
   /** With what the message of the person tells, if something was saved from it. False if it is no longer there. */
   answer(messageId: string, reply: Pick<StoredMessage, 'id' | 'text' | 'at' | 'reply' | 'references'>, told: ChatReference[]): Promise<boolean>
   /** Of those memories, the ones that the person can see there, as they are now. */
-  look(place: Place, memoryIds: string[]): Promise<Map<string, { version: Date; text: string }>>
+  look(place: Place, memoryIds: string[]): Promise<Map<string, Looked>>
+  /** The person said yes to something that a message offered: now it tells of that memory. */
+  link(userId: string, actionId: string, memoryId: string): Promise<void>
   /** What is older than that. */
   forget(conversationId: string, before: Date): Promise<void>
   clear(place: Place, channel: Channel): Promise<void>
@@ -597,16 +609,33 @@ export interface CompanyRepository {
 }
 
 /** Only those that the employee can see, in all of them. */
+/**
+ * How a company writes to its customers. Each one is an adapter: today a simulated one, later WhatsApp.
+ * What arrives goes to `CustomerChat.receive` and `CustomerChat.heard`, once its adapter knows who it comes from.
+ */
+export interface CustomerChannel {
+  /** As it is kept in each message. */
+  readonly name: string
+  readonly limits: ChannelLimits
+  /** What is known at once. The rest is heard later. */
+  send(to: Customer, message: { id: string; text: string; buttons: string[] }): Promise<Delivery>
+}
+
 export interface CustomerRepository {
   /** By name. */
   list(who: Employee, filter: { query?: string | undefined; cursor?: string | undefined; limit: number }): Promise<Page<Customer>>
   get(who: Employee, id: string): Promise<Customer | null>
   save(who: Employee, customer: Customer, seenAt: Date | null): Promise<Written | 'same_phone'>
   delete(who: Employee, id: string): Promise<boolean>
-  /** The newest first. */
-  messages(who: Employee, customerId: string, before: Date | undefined, limit: number): Promise<CustomerMessage[]>
+  /** The newest first. `channel`: only those of it. */
+  messages(who: Employee, customerId: string, before: Date | undefined, limit: number, channel?: string): Promise<CustomerMessage[]>
   message(who: Employee, customerId: string, id: string): Promise<CustomerMessage | null>
   addMessage(who: Employee, message: CustomerMessage): Promise<boolean>
+  /** When they last wrote by that channel. */
+  lastReceived(who: Employee, customerId: string, channel: string): Promise<Date | null>
+  /** Only if it is still as `known`. */
+  setDelivery(id: string, known: Delivery | null, delivery: Delivery): Promise<void>
+  clearMessages(who: Employee, customerId: string, channel: string): Promise<void>
   pulse(who: Employee, now: Date): Promise<{ customers: CustomerPulse[]; commitments: OverdueCommitment[] }>
 }
 

@@ -79,7 +79,7 @@ export class Customers {
     const { at } = await this.get(userId, spaceId, customerId)
     need(at.who, 'sell')
     const now = this.clock()
-    const message: CustomerMessage = { id, customerId, fromCustomer, text, at: said && said < now ? said : now, channel: 'manual', recordedBy: userId }
+    const message: CustomerMessage = { id, customerId, fromCustomer, text, at: said && said < now ? said : now, channel: 'manual', recordedBy: userId, delivery: null, buttons: [] }
     const isNew = await this.repository.addMessage(at.who, message)
     const saved = isNew ? message : await this.repository.message(at.who, customerId, id)
     if (!saved) throw taken()

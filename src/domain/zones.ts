@@ -26,6 +26,16 @@ export function localTime(at: Date, timeZone: string): string {
   return `${new Date(seconds + minutes * 60_000).toISOString().slice(0, 19)}${minutes < 0 ? '-' : '+'}${two(offset / 60)}:${two(offset % 60)}`
 }
 
+const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/
+
+/** The same data, with each instant as the clocks of that zone say it. */
+export function inZone(value: unknown, timeZone: string): unknown {
+  if (typeof value === 'string') return INSTANT.test(value) ? localTime(new Date(value), timeZone) : value
+  if (Array.isArray(value)) return value.map((each) => inZone(each, timeZone))
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).map(([key, each]) => [key, inZone(each, timeZone)]))
+}
+
 /** The day it is there, as 2026-12-30. */
 export const dayIn = (at: Date, timeZone: string): string => new Date(wallClock(at, timeZone)).toISOString().slice(0, 10)
 

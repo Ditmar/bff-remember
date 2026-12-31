@@ -1,8 +1,8 @@
-import type { ConversationRepository, NewJob, Place, ReplyDetails, StoredMessage } from '../../application/ports.ts'
-import type { Channel, ChatMessage, ChatReference } from '../../domain/conversation.ts'
-import type { Clock } from '../../application/ports.ts'
+import type { Clock, ConversationRepository, Looked, NewJob, Place, ReplyDetails, StoredMessage } from '../../application/ports.ts'
+import type { Channel } from '../../domain/channel.ts'
+import type { ChatMessage, ChatReference } from '../../domain/conversation.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
-import { visibleTo } from './access.ts'
+import { isVisible, visibleTo } from './access.ts'
 import { insertJobs } from './prisma-jobs.ts'
 import type { PrismaClient } from './prisma.ts'
 
@@ -73,10 +73,23 @@ export class PrismaConversations implements ConversationRepository {
     })
   }
 
-  async look({ userId, spaceId }: Place, ids: string[]): Promise<Map<string, { version: Date; text: string }>> {
+  async look({ userId, spaceId }: Place, ids: string[]): Promise<Map<string, Looked>> {
     if (!ids.length) return new Map()
-    const rows = await this.db.memory.findMany({ where: { AND: [{ id: { in: ids } }, visibleTo(userId, this.clock(), spaceId)] }, select: { id: true, text: true, updatedAt: true } })
-    return new Map(rows.map(({ id, text, updatedAt }) => [id, { version: updatedAt, text }]))
+    const rows = await this.db.memory.findMany({ where: { AND: [{ id: { in: ids } }, visibleTo(userId, this.clock(), spaceId)] }, select: { id: true, text: true, updatedAt: true, dueAt: true, dueHasTime: true, completedAt: true } })
+    return new Map(rows.map(({ id, text, updatedAt, dueAt, dueHasTime, completedAt }) => [id, { version: updatedAt, text, due: dueAt && !completedAt ? { at: dueAt, hasTime: dueHasTime } : null }]))
+  }
+
+  async link(userId: string, actionId: string, memoryId: string): Promise<void> {
+    // The message that offered it, and the one of the person that asked for it.
+    await this.db.$executeRaw`
+      INSERT INTO chat_references (message_id, memory_id, version, is_shown)
+      SELECT told.id, m.id, m.updated_at, true
+      FROM chat_messages offer
+      JOIN conversations c ON c.id = offer.conversation_id AND c.user_id = ${userId}::uuid
+      JOIN chat_messages told ON told.id IN (offer.id, offer.reply_to)
+      JOIN memories m ON m.id = ${memoryId}::uuid AND ${isVisible(userId, this.clock())}
+      WHERE offer.reply -> 'written' @> jsonb_build_array(jsonb_build_object('actionId', ${actionId}::text))
+      ON CONFLICT (message_id, memory_id) DO UPDATE SET version = excluded.version, is_shown = true`
   }
 
   async forget(conversationId: string, before: Date): Promise<void> {

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { asksSomething, type AssistantLanguage } from '../../domain/assistant/route.ts'
 import { claimsToHaveWritten, words } from '../../domain/assistant/words.ts'
+import { inZone } from '../../domain/zones.ts'
 import { type Ai, AiError } from '../ai.ts'
 import { errorType } from '../intents.ts'
 import type { AiMessage, AiReply, AiToolCall, AiUsage, Logger } from '../ports.ts'
@@ -25,6 +26,8 @@ export interface Task {
   language: AssistantLanguage
   /** Theirs, with its offset. */
   now: string
+  /** All that the AI reads is in it: with two, it mixes them. */
+  timeZone: string
   weekday: string
   /** What was said before, the oldest first. */
   history: { from: 'person' | 'assistant'; text: string }[]
@@ -94,7 +97,7 @@ export class Agent {
     const writers = new Set(this.toolbox.descriptions.filter(({ access }) => access === 'write').map(({ name }) => name))
     const messages: AiMessage[] = [
       ...task.history.map(({ from, text }): AiMessage => (from === 'person' ? { role: 'user', text } : { role: 'assistant', text, calls: [] })),
-      { role: 'user', text: `${compact({ now: task.now, weekday: task.weekday, language: task.language, about: task.about })}\n${task.text}` },
+      { role: 'user', text: `${compact({ now: task.now, weekday: task.weekday, language: task.language, about: inZone(task.about, task.timeZone) })}\n${task.text}` },
     ]
     const end = performance.now() + this.limits.timeoutMs
     const asked = new Map<string, number>()
@@ -138,7 +141,7 @@ export class Agent {
         const { output, error } = results.get(call)!
         outcome.toolCalls.push(call.name)
         if (output) this.note(call.name, writers.has(call.name), output, outcome)
-        messages.push({ role: 'tool', callId: call.id, text: compact(error ? { error } : output), isError: error !== undefined })
+        messages.push({ role: 'tool', callId: call.id, text: compact(error ? { error } : (inZone(output, task.timeZone) as object)), isError: error !== undefined })
       }
       failures = [...results.values()].every(({ error }) => error) ? failures + 1 : 0
       if (failures >= MOST_FAILURES) return 'loop'

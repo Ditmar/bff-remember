@@ -7,7 +7,9 @@ import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import type { Actions } from '../../application/actions.ts'
 import type { Auth } from '../../application/auth.ts'
+import type { Chat } from '../../application/chat.ts'
 import type { Companies } from '../../application/companies.ts'
+import type { CustomerChat } from '../../application/customer-chat.ts'
 import type { Customers } from '../../application/customers.ts'
 import type { Deals } from '../../application/deals.ts'
 import type { Devices } from '../../application/devices.ts'
@@ -27,6 +29,8 @@ import type { Things } from '../../application/things.ts'
 import { actionRoutes } from './action-routes.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
+import { chatRoutes } from './chat-routes.ts'
+import { simulatorRoutes } from './simulator-routes.ts'
 import { companyRoutes } from './company-routes.ts'
 import { deviceRoutes } from './device-routes.ts'
 import { documentRoutes } from './document-routes.ts'
@@ -39,7 +43,9 @@ import { thingRoutes } from './thing-routes.ts'
 export interface Services {
   actions: Actions
   auth: Auth
+  chat: Chat
   companies: Companies
+  customerChat: CustomerChat
   customers: Customers
   deals: Deals
   devices: Devices
@@ -105,6 +111,8 @@ export async function createServer(services: Services, options: ServerOptions): 
   await app.register(documentRoutes(services, options.maxDocumentBytes), { prefix: '/v1' })
   await app.register(deviceRoutes(services), { prefix: '/v1' })
   await app.register(actionRoutes(services), { prefix: '/v1' })
+  await app.register(chatRoutes(services), { prefix: '/v1' })
+  await app.register(simulatorRoutes(services), { prefix: '/v1' })
   await app.register(loanRoutes(services), { prefix: '/v1' })
   await app.register(thingRoutes(services), { prefix: '/v1' })
   await app.register(companyRoutes(services), { prefix: '/v1' })

@@ -10,7 +10,7 @@ import type { AiRequest } from '../src/application/ports.ts'
 import { routeOf } from '../src/domain/assistant/route.ts'
 import { claimsToHaveWritten } from '../src/domain/assistant/words.ts'
 import { shiftDay } from '../src/domain/days.ts'
-import { localTime } from '../src/domain/zones.ts'
+import { inZone, localTime } from '../src/domain/zones.ts'
 import { startApi, type Api } from './helpers.ts'
 
 type Person = Awaited<ReturnType<Api['signIn']>>
@@ -317,5 +317,10 @@ describe('small things', () => {
     expect(shiftDay('2027-01-04', { days: 1, weekday: 'monday' }).date).toBe('2027-01-11')
     const at = new Date('2027-07-04T14:00:00.500Z')
     expect([LA_PAZ, 'Europe/Madrid', 'Asia/Kolkata', 'UTC'].map((zone) => localTime(at, zone))).toEqual(['2027-07-04T10:00:00-04:00', '2027-07-04T16:00:00+02:00', '2027-07-04T19:30:00+05:30', '2027-07-04T14:00:00+00:00'])
+  })
+
+  test('the AI sees every hour as the clocks of the person say it', () => {
+    const found = { items: [{ text: 'Dentist at 2027-07-04T14:00:00Z', task: { dueAt: '2027-07-04T14:00:00.000Z', done: false } }, null], day: '2027-07-04', total: 1 }
+    expect(inZone(found, LA_PAZ)).toEqual({ items: [{ text: 'Dentist at 2027-07-04T14:00:00Z', task: { dueAt: '2027-07-04T10:00:00-04:00', done: false } }, null], day: '2027-07-04', total: 1 })
   })
 })

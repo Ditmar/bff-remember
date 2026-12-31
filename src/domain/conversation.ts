@@ -1,6 +1,3 @@
-/** By where they talk. Each one has its own conversation. */
-export type Channel = 'app'
-
 export interface ChatMessage {
   id: string
   author: 'person' | 'assistant'

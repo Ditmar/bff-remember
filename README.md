@@ -55,6 +55,8 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `POST /v1/memories/:id/move` | To another space, or for other people |
 | `POST /v1/memories/:id/facts` | Something that a person knows of a thing, such as when it was bought |
 | `GET`, `PATCH /v1/spaces/:id/company` | How a company works: settings, permissions and departments |
+| `GET`, `POST`, `DELETE /v1/chat/messages` | Talk with the assistant. See [Channels](#channels) |
+| `/v1/spaces/:id/customers/:customerId/simulator` | Try a conversation with a customer. Only for tests |
 | `/v1/actions`, `/:id/confirm`, `/:id/cancel` | What an AI asked to write. See [Tools and MCP](#tools-and-mcp) |
 | `/v1/spaces/:id/departments`, `/products`, `/customers`, `/customers/:id/messages`, `/deals` | What it has. See [Companies](#companies) |
 | `GET /v1/spaces/:id/follow-ups`, `/report` | What needs attention, and what was sold |
@@ -308,6 +310,19 @@ One message can't make more than three changes, and a question isn't answered wi
 `Conversations` (`src/application/conversations.ts`) keeps what is said, apart for each person, space and channel. With a new message go the latest ones (`CHAT_CONTEXT_MESSAGES`, `CHAT_CONTEXT_MINUTES`) and the memories that they were about, read again: there is no summary. What was said of a memory that is deleted, or that they can't see any more, is erased or hidden, and never goes to the AI. All is deleted after `CHAT_RETENTION_DAYS`. `npx tsx evaluation/agent/talk.ts --spend` holds a few conversations with the real AI.
 
 **To add an AI**, write an `AiProvider` in `src/adapters/ai`, choose it in `chooseAi` (`src/composition.ts`), add its price, and add it to `dialects` in `tests/ai-adapters.test.ts`: all of them pass the same tests. OpenAI and Claude are there.
+
+## Channels
+
+A channel is how a message comes in and goes out. `src/domain/channel.ts` has what all of them share: the content (text, a button or a file), the buttons, and how far a message got. The assistant and the companies don't know which one it is.
+
+- **With the assistant**: an adapter turns what arrives into `Incoming` and calls `Chat.receive`. The one there is, `src/adapters/http/chat-routes.ts`, is the chat of the app. The same `id` is answered once; while it is being answered, 202 `busy`. Only text and buttons are answered today: to a file, the assistant says that it can't open it yet.
+- **With the customers of a company**: `CustomerChannel` in `ports.ts` sends, and has its limits (`src/domain/channel-limits.ts`). `CustomerChat` keeps what arrives once and in the order in which it was written, refuses what the channel would refuse, and never lets a delivery go back. An answer is only proposed: a person sends it.
+
+The only `CustomerChannel` is `SimulatedChannel`, that sends nothing. It is behind the `companySimulator` flag, off by default and only for tests, with the limits that WhatsApp had on 2026-12-31. What is written there has `channel: "simulator"`, and `DELETE` takes it all away.
+
+`ReplyProposer` writes the proposal. The AI has no tools there and only gets that customer, their orders, the conversation and the prices. If it writes a number that is not in them, the one of the rules is used.
+
+To try everything without WhatsApp, `npx tsx tests/local-api.ts` turns it all on with a database that is thrown away. With `--ai` it also uses the AI of `.env`, up to 0.25 USD each time.
 
 ## Search
 

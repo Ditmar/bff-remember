@@ -60,8 +60,13 @@ export const flagDefinitions = {
   },
   agent: {
     enabled: false,
-    sentToApp: false,
+    sentToApp: true,
     description: 'People can write to an assistant that answers and saves for them. What the rules understand costs nothing; the rest goes to an AI, if there is one.',
+  },
+  companySimulator: {
+    enabled: false,
+    sentToApp: true,
+    description: 'Only to try it: in a company, someone writes as if they were a customer and the company sees what it would propose to answer. Nothing is sent to anyone. If the server has an AI, what is written goes to it. It needs `companies`.',
   },
   mcp: {
     enabled: false,

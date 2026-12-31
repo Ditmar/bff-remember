@@ -74,7 +74,7 @@ export class Assistant {
 
     const now = this.clock()
     const local = localTime(now, message.timeZone)
-    const outcome = await this.agent.run({ id: message.id, principal: message.principal, text, language, now: local, weekday: weekdayOf(local.slice(0, 10)), history, about })
+    const outcome = await this.agent.run({ id: message.id, principal: message.principal, text, language, now: local, timeZone: message.timeZone, weekday: weekdayOf(local.slice(0, 10)), history, about })
     const { answer, stopped, written, seen, steps, toolCalls, cost } = outcome
     if (!answer) return this.fallback(message, outcome, stopped)
     const isWaiting = written.some(({ status }) => status === 'needs_confirmation')

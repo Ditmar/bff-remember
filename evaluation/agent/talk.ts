@@ -18,8 +18,8 @@ interface Talk {
   title: string
   saved?: string[]
   says: string[]
-  /** Of all that the assistant said, in order, and of what was left saved. */
-  expects: (said: string[], memories: { text: string; due: string | null; isDone: boolean }[]) => boolean
+  /** Of all that the assistant said, in order, of what was left saved, and of when what waits for the person would be. */
+  expects: (said: string[], memories: { text: string; due: string | null; isDone: boolean }[], proposed: (string | null)[]) => boolean
 }
 const talks: Talk[] = [
   {
@@ -38,7 +38,11 @@ const talks: Talk[] = [
   },
   {
     title: 'It changes its mind', saved: ['Cita con el dentista'], says: ['Recuérdame llamar a Rosa', 'Mañana a las 10', 'Mejor a las 11'],
-    expects: (_, memories) => memories.filter(({ text }) => /Rosa/.test(text)).length === 1,
+    expects: (_, memories, proposed) => memories.filter(({ text }) => /Rosa/.test(text)).length === 1 && proposed.at(-1) === '2027-01-05T11:00',
+  },
+  {
+    title: 'The hour that it is now', says: ['Recuérdame mañana a las 9 pagar la luz', 'hazlo para las 11 mejor', '¿A qué hora tengo que pagar la luz?'],
+    expects: (said, _, proposed) => proposed.join() === '2027-01-05T11:00' && /\b9\b/.test(said[2]!),
   },
 ]
 
@@ -51,7 +55,9 @@ const app = await compose(
 )
 const before = spent()
 const wrong: string[] = []
-for (const { title, saved = [], says, expects } of talks) {
+// `--only` with a part of the title.
+const only = process.argv[process.argv.indexOf('--only') + 1]
+for (const { title, saved = [], says, expects } of talks.filter(({ title }) => !process.argv.includes('--only') || title.includes(only!))) {
   clock.now = NOW
   const userId = randomUUID()
   await db.user.create({ data: { id: userId, email: `${userId}@example.com`, emailVerifiedAt: NOW } })
@@ -59,6 +65,7 @@ for (const { title, saved = [], says, expects } of talks) {
   for (const text of saved) await app.memories.create(place, { text, language: 'es', task: /^Pagar/.test(text) ? { dueAt: null, hasTime: false } : undefined }, randomUUID())
   await app.indexer.drain()
   const answers: string[] = []
+  const proposed: (string | null)[] = []
   console.log(`\n## ${title}`)
   for (const text of says) {
     clock.now = new Date(clock.now.getTime() + 60_000)
@@ -66,13 +73,14 @@ for (const { title, saved = [], says, expects } of talks) {
     await app.indexer.drain()
     const { message } = said as Extract<typeof said, { status: 'answered' }>
     answers.push(message.text)
-    console.log(`> ${text}\n  ${message.text}   [${message.reply?.kind}${message.reply?.written.map(({ tool, status }) => ` ${tool} ${status}`) ?? ''}]`)
+    for (const { proposal } of message.reply?.actions ?? []) if (proposal) proposed.push(proposal.after.task?.dueAt ? localTime(new Date(proposal.after.task.dueAt), TIME_ZONE).slice(0, 16) : null)
+    console.log(`> ${text}\n  ${message.text}   [${message.reply?.kind}${message.reply?.actions.map(({ tool, status }) => ` ${tool} ${status}`) ?? ''}]`)
   }
   const rows = await db.memory.findMany({ where: { userId }, orderBy: { createdAt: 'asc' } })
   const memories = rows.map(({ text, dueAt, dueHasTime, completedAt }) => ({ text, due: dueAt && localTime(dueAt, TIME_ZONE).slice(0, dueHasTime ? 16 : 10), isDone: completedAt !== null }))
-  const isRight = expects(answers, memories)
+  const isRight = expects(answers, memories, proposed)
   if (!isRight) wrong.push(title)
-  console.log(isRight ? 'Right.' : `WRONG. Saved: ${JSON.stringify(memories)}`)
+  console.log(isRight ? 'Right.' : `WRONG. Saved: ${JSON.stringify(memories)} Proposed: ${proposed}`)
 }
 console.log(`\n${talks.length - wrong.length} of ${talks.length} right. Spent ${(spent() - before).toFixed(4)} USD.`)
 await app.close()

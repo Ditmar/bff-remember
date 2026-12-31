@@ -1,3 +1,5 @@
+import type { Delivery } from './channel.ts'
+
 export interface Product {
   id: string
   name: string
@@ -33,4 +35,8 @@ export interface CustomerMessage {
   channel: string
   /** The employee who wrote it down. Null if it came by itself. */
   recordedBy: string | null
+  /** Of what was sent by a channel. */
+  delivery: Delivery | null
+  /** What the customer could press. */
+  buttons: string[]
 }

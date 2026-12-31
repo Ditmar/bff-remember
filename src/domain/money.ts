@@ -28,6 +28,15 @@ export const add = (amounts: string[]): string => show(amounts.reduce((sum, amou
 /** "50.000" is "50", and "25.5000" is "25.5". */
 export const trimmed = (amount: string): string => (amount.includes('.') ? amount.replace(/\.?0+$/, '') : amount)
 
+const signs: Record<string, string> = { BOB: 'Bs', USD: '$us', EUR: '€' }
+
+/** For people to read, as the app shows it: "Bs 1.250,50" in Spanish, "Bs 1,250.50" in English. */
+export function moneyInWords(amount: string, currency: string, language: 'es' | 'en'): string {
+  const [whole = '', cents = ''] = amount.split('.')
+  const [thousands, decimal] = language === 'es' ? ['.', ','] : [',', '.']
+  return `${signs[currency] ?? currency} ${whole.replace(/\B(?=(\d{3})+$)/g, thousands)}${cents && `${decimal}${cents.padEnd(2, '0')}`}`
+}
+
 /**
  * As people write it: "1.250,50", "1,250.50", "1250" and "1.250" are all known.
  * A single sign with three digits after it is of thousands. Null if it is no amount.

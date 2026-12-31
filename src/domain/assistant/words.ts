@@ -3,7 +3,7 @@ import type { Period, AssistantLanguage } from './route.ts'
 /** What the assistant says without an AI. */
 export const words = {
   es: {
-    found: 'Encontré esto:', nothingFound: 'No tengo nada guardado sobre eso.', saved: 'Guardado.', reminder: (when: string) => `Listo. Te avisaré ${when}.`,
+    found: 'Encontré esto:', nothingFound: 'No tengo nada guardado sobre eso.', saved: 'Guardado.', reminder: (when: string) => `Listo. Te avisaré ${when.replace(/\.$/, '')}.`,
     waits: 'Mira lo que va a cambiar y acéptalo para guardarlo.', notSaved: 'No he guardado nada.',
     unavailable: 'Ahora mismo no puedo hacer eso. No he cambiado nada: inténtalo más tarde o escríbelo de otra forma.',
     halfway: 'No pude terminar todo. Esto es lo que quedó hecho:', failed: 'No se pudo guardar. No he cambiado nada.',
@@ -12,6 +12,7 @@ export const words = {
     hello: 'Hola. ¿Qué quieres guardar, recordar o buscar?', thanks: 'De nada.',
     help: 'Guardo lo que me cuentas, te aviso cuando toca y busco lo que ya guardaste. Por ejemplo: «El pasaporte está en el cajón», «Recuérdame pagar la luz mañana» o «¿Dónde está el pasaporte?».',
     ask: '¿A qué te refieres? Dime de qué se trata y lo hago.',
+    accepted: 'Listo, ya está guardado.', rejected: 'De acuerdo, no he cambiado nada.', tooLate: 'Ya pasó el tiempo para aceptarlo. Pídemelo otra vez.', cantOpen: 'Por aquí todavía no puedo abrir archivos ni audios. Escríbeme lo que necesitas.',
     more: (count: number) => `Y ${count} más.`, allDay: 'todo el día', noDate: 'sin fecha',
   },
   en: {
@@ -24,6 +25,7 @@ export const words = {
     hello: 'Hello. What do you want to save, remember or find?', thanks: "You're welcome.",
     help: 'I save what you tell me, warn you when it is time and find what you saved. For example: “The passport is in the drawer”, “Remind me to pay the electricity tomorrow” or “Where is the passport?”.',
     ask: 'What do you mean? Tell me what it is about and I will do it.',
+    accepted: 'Done, it is saved.', rejected: "All right, I haven't changed anything.", tooLate: 'It is too late to accept it. Ask me again.', cantOpen: "I can't open files or audio here yet. Write what you need.",
     more: (count: number) => `And ${count} more.`, allDay: 'all day', noDate: 'no date',
   },
 } satisfies Record<AssistantLanguage, unknown>
