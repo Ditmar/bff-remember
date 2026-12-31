@@ -117,13 +117,13 @@ export function memoryRoutes({ facts, memories, search, identity, photos, spaces
       {
         schema: {
           ...base,
-          summary: 'Say that something read in the memory is right, or put it right with `value`. The words of the memory do not change',
+          summary: 'Say that something read in the memory is right, or put it right: with `value` or, in a loan, with `thing` and `person`. The words of the memory do not change',
           params: factParams,
-          body: z.strictObject({ value: factValue.optional() }).nullish(),
+          body: z.strictObject({ value: factValue.optional(), thing: factValue.optional(), person: factValue.optional() }).nullish(),
           response: oneMemory,
         },
       },
-      async (req) => show(await facts.confirm(identityOf(req).id, req.params.id, req.params.factId, req.body?.value), req),
+      async (req) => show(await facts.confirm(identityOf(req).id, req.params.id, req.params.factId, req.body ?? {}), req),
     )
 
     app.post(

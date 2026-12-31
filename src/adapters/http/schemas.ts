@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { contradictions, knownFacts } from '../../domain/fact.ts'
+import { loanEvents } from '../../domain/loans.ts'
 import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory } from '../../domain/memory.ts'
 import type { Photo } from '../../domain/photo.ts'
 import { personalSpaceOf, type Role, type SpaceKind } from '../../domain/space.ts'
@@ -185,6 +186,10 @@ export const memoryOutput = z.object({
         id: z.string(),
         kind: z.string().describe('Such as `purchase_date`. Others may be added'),
         value: z.string(),
+        loan: z
+          .object({ event: z.enum(loanEvents), thing: z.string(), person: z.string().nullable() })
+          .optional()
+          .describe('The parts of a `loan`'),
         status: z
           .enum(['extracted', 'inferred', 'confirmed'])
           .describe('`extracted`: it is written there. `inferred`: it follows from it. Only `confirmed` is certain: a person said so'),
@@ -292,7 +297,7 @@ function presentFacts({ facts }: Memory): Pick<z.infer<typeof memoryOutput>, 'fa
   const conflicts = contradictions(known)
   return {
     ...(known.length && {
-      facts: known.map(({ id, kind, value, status, confidence, source }) => ({ id, kind, value, status: status as 'confirmed', confidence, source })),
+      facts: known.map(({ id, kind, value, data, status, confidence, source }) => ({ id, kind, value, ...(data && { loan: data }), status: status as 'confirmed', confidence, source })),
     }),
     ...(conflicts.length && { conflicts }),
   }

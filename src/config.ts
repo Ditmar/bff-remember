@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { priceOf } from './adapters/ai/prices.ts'
 import { flagNames, type FlagValues, variableOf } from './domain/flags.ts'
 
 const optional = z
@@ -25,6 +26,17 @@ const schema = z
     PHOTOS_ACCESS_KEY_ID: optional,
     PHOTOS_SECRET_ACCESS_KEY: optional,
     PHOTOS_REGION: z.string().default('auto'),
+    // Any AI with the "chat completions" API of OpenAI.
+    AI_PROVIDER_API_URL: z.url().default('https://api.openai.com/v1/chat/completions'),
+    AI_PROVIDER_API_KEY: optional,
+    AI_PROVIDER_DEFAULT_MODEL: z.string().default('gpt-6-luna'),
+    AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).default(5),
+    // USD per million tokens: input, cached input and output. Only for a model that is not in src/adapters/ai/prices.ts.
+    AI_PRICE: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v.split(',').map(Number) : undefined))
+      .refine((v) => !v || (v.length === 3 && v.every((n) => n >= 0)), 'Write three prices: 0.10,0.01,0.50'),
     WEB_ORIGINS: z
       .string()
       .default('')
@@ -44,6 +56,11 @@ const schema = z
       c.PHOTOS_ENDPOINT !== undefined && new URL(c.PHOTOS_ENDPOINT).pathname !== '/',
       'PHOTOS_ENDPOINT',
       'Leave the bucket out of it: https://<account id>.r2.cloudflarestorage.com, and the bucket in PHOTOS_BUCKET',
+    )
+    reject(
+      c.AI_PROVIDER_API_KEY !== undefined && !c.AI_PRICE && !priceOf(c.AI_PROVIDER_DEFAULT_MODEL),
+      'AI_PRICE',
+      'The price of that model is not known, and without it there is no budget',
     )
     // Login codes must not end up in production logs.
     reject(c.APP_ENV === 'production' && c.EMAIL === 'console', 'EMAIL', 'Use smtp in production, or none if the server cannot send email')

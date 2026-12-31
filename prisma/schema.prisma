@@ -21,6 +21,7 @@ model User {
   createdSpaces   Space[]
   sentInvitations Invitation[]
   resolvedFacts   MemoryFact[]
+  aiCalls         AiCall[]
   jobs            Job[]
 
   @@map("users")
@@ -53,6 +54,7 @@ model Membership {
   space     Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   shares    MemoryShare[]
+  aliases   Alias[]
 
   @@id([spaceId, userId])
   @@index([userId])
@@ -224,6 +226,10 @@ model MemoryFact {
   memoryId   String    @map("memory_id") @db.Uuid
   kind       String
   value      String
+  /// The parts of the value: LoanData.
+  data       Json?
+  /// What was read, when a person put it right.
+  readValue  String?   @map("read_value")
   /// extracted, inferred, confirmed or rejected.
   status     String
   confidence Float?    @db.Real
@@ -267,4 +273,41 @@ model Job {
   @@unique([kind, key])
   @@index([runAt])
   @@map("jobs")
+}
+
+/// What each call to an AI cost. It has no words of people.
+model AiCall {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String?  @map("user_id") @db.Uuid
+  purpose      String
+  model        String
+  /// started, done or failed.
+  status       String   @default("started")
+  inputTokens  Int?     @map("input_tokens")
+  cachedTokens Int?     @map("cached_tokens")
+  outputTokens Int?     @map("output_tokens")
+  /// Until it ends, the most it can be.
+  costUsd      Decimal  @map("cost_usd") @db.Decimal(12, 8)
+  durationMs   Int?     @map("duration_ms")
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  user         User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([userId])
+  @@map("ai_calls")
+}
+
+/// Another name that someone uses for a person or a thing. Only they see it.
+model Alias {
+  id         String     @id @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  spaceId    String     @map("space_id") @db.Uuid
+  /// person or thing.
+  kind       String
+  alias      String
+  name       String
+  membership Membership @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@unique([userId, spaceId, kind, alias])
+  @@map("aliases")
 }

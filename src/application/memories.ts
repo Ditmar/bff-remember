@@ -19,9 +19,11 @@ export class Memories {
   constructor(
     private readonly repository: MemoryRepository,
     private readonly spaces: Spaces,
-    /** Signals that there is something to index; does not wait for it. */
-    private readonly notifyIndexer: () => void = () => {},
+    /** Signals that there is something to do in the background; does not wait for it. */
+    private readonly notify: () => void = () => {},
     private readonly clock: Clock = () => new Date(),
+    /** What to do later with what someone wrote. It is saved with the memory. */
+    private readonly plan: (memory: Memory, userId: string) => Promise<NewJob[]> = async () => [],
   ) {}
 
   /**
@@ -41,12 +43,12 @@ export class Memories {
     if (!canWrite(place.space)) throw forbidden('You can only read in this space.')
     if (input.audience) await this.checkAudience(place, input.audience)
     const memory = createMemory(id, place, input, this.clock())
-    if (!(await this.repository.create(memory, jobs))) {
+    if (!(await this.repository.create(memory, [...jobs, ...(await this.plan(memory, memory.userId))]))) {
       const saved = await this.savedBefore(place, id, input)
       if (!saved) throw alreadyInUse()
       return { memory: saved, isNew: false }
     }
-    this.notifyIndexer()
+    this.notify()
     return { memory, isNew: true }
   }
 
@@ -75,9 +77,9 @@ export class Memories {
       content: reindex,
       checklist: !sameChecklist(current.checklist, edited.checklist),
       audience: changes.audience !== undefined,
-    })
+    }, reindex ? await this.plan(edited, userId) : [])
     if (!reindex) return edited
-    this.notifyIndexer()
+    this.notify()
     return { ...edited, facts: withoutText(edited.facts), revision: edited.revision + 1, indexed: false }
   }
 
@@ -135,8 +137,9 @@ export class Memories {
     edited: Memory,
     read: Memory,
     changed: Changed,
+    jobs: NewJob[] = [],
   ): Promise<void> {
-    if (await this.repository.save(userId, edited, read.updatedAt, changed)) return
+    if (await this.repository.save(userId, edited, read.updatedAt, changed, jobs)) return
     await this.get(userId, read.id)
     throw changedElsewhere()
   }

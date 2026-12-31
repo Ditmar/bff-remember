@@ -42,6 +42,8 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
 | `POST /v1/memories/:id/facts/:factId/confirm` · `/reject` | Say whether something read in a memory is right |
+| `GET /v1/loans` | What is lent and borrowed, and what has to be asked |
+| `GET/POST /v1/aliases`, `DELETE /v1/aliases/:id` | Other names that a person uses for someone or something |
 | `GET /v1/spaces` | The spaces of the person: the personal one, households and organizations |
 | `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `dateFrom` and `dateTo` for everything of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
@@ -86,6 +88,16 @@ Work for later goes in the `jobs` table, written in the same statement as what c
 - It is tried 8 times, each later than the one before. Then `failed_at` is set and it stays in the table; asking for the same `key` again starts it over.
 
 Indexing keeps its own queue in the columns of `memories`, because its work is the memory itself.
+
+### Reading notes
+
+With the `factReading` flag on, each note is read in the background. First with rules (`src/domain/loans.ts`), that know the usual ways of saying a loan and need nobody. What they don't understand goes to the AI, if there is a key: only the text of that note and its day. Its answer is not trusted: every datum needs an exact quote of the note, and what the quote doesn't back is dropped.
+
+What is still lent is worked out each time, from the notes that the person can see. So deleting or correcting a note is enough, and nobody learns of a private one. A name that can be of two people is asked, never chosen.
+
+`application/` only knows the `AiProvider` port. To add an AI, write its adapter in `src/adapters/ai` and choose it in `composition.ts`. All the calls go through `Ai`, which keeps the most that each can cost aside before making it, so the budget is never passed, and writes in `ai_calls` what it cost, without any words.
+
+`npx tsx evaluation/reading/measure.ts --spend` measures it with the real AI. It costs a part of a cent and stops at 5 USD in all.
 
 ### Changing the search model
 

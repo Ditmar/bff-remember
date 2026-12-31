@@ -8,6 +8,7 @@ import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fast
 import type { Auth } from '../../application/auth.ts'
 import type { Facts } from '../../application/facts.ts'
 import type { Flags } from '../../application/flags.ts'
+import type { Loans } from '../../application/loans.ts'
 import type { Memories } from '../../application/memories.ts'
 import type { Photos } from '../../application/photos.ts'
 import type { IdentityProvider } from '../../application/ports.ts'
@@ -17,6 +18,7 @@ import type { Suggester } from '../../application/suggestions.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
 import { flagRoutes } from './flag-routes.ts'
+import { loanRoutes } from './loan-routes.ts'
 import { memoryRoutes } from './memory-routes.ts'
 import { spaceRoutes } from './space-routes.ts'
 
@@ -25,6 +27,7 @@ export interface Services {
   facts: Facts
   identity: IdentityProvider
   flags: Flags
+  loans: Loans
   memories: Memories
   photos: Photos
   search: Search
@@ -75,5 +78,6 @@ export async function createServer(services: Services, options: ServerOptions): 
   await app.register(authRoutes(services), { prefix: '/v1' })
   await app.register(spaceRoutes(services), { prefix: '/v1' })
   await app.register(memoryRoutes(services), { prefix: '/v1' })
+  await app.register(loanRoutes(services), { prefix: '/v1' })
   return app
 }

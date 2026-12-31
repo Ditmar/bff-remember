@@ -1,6 +1,7 @@
 import type { Fact, FactSource, NewFact } from '../domain/fact.ts'
 import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
+import type { Alias, LoanNote } from '../domain/loans.ts'
 import type { Memory, MemorySource } from '../domain/memory.ts'
 import type { Action } from '../domain/permissions.ts'
 import type { Photo } from '../domain/photo.ts'
@@ -78,8 +79,76 @@ export interface FactRepository {
    * confirmed. False, without writing, if the memory changed since `revision`.
    */
   replaceRead(memoryId: string, revision: number, source: Pick<FactSource, 'type' | 'id'>, facts: NewFact[]): Promise<boolean>
-  /** `value`: the right one, if it was wrong. False if it isn't there or the person can't edit the memory. */
-  resolve(userId: string, memoryId: string, id: string, status: Fact['status'] & ('confirmed' | 'rejected'), value?: string): Promise<boolean>
+  /** `right`: what it should say, if it was wrong. False if it isn't there or the person can't edit the memory. */
+  resolve(
+    userId: string,
+    memoryId: string,
+    id: string,
+    status: 'confirmed' | 'rejected',
+    right?: Pick<Fact, 'value' | 'data'>,
+  ): Promise<boolean>
+}
+
+/** In a space, what the person can see. */
+export interface LoanRepository {
+  notes(place: Place): Promise<LoanNote[]>
+  /** The names in the person of any memory. */
+  people(place: Place): Promise<string[]>
+  aliases(place: Place): Promise<(Alias & { id: string })[]>
+  /** If the alias was there, it changes. */
+  setAlias(place: Place, id: string, alias: Alias): Promise<Alias & { id: string }>
+  removeAlias(userId: string, id: string): Promise<void>
+}
+
+export interface AiMessage {
+  role: 'user'
+  text: string
+}
+
+/** What is asked to an AI, in words of Recuerda. Each adapter translates it for its own. */
+export interface AiRequest {
+  instructions: string
+  messages: AiMessage[]
+  /** The answer is JSON with this JSON Schema. */
+  output?: { name: string; schema: object }
+  maxOutputTokens: number
+  timeoutMs: number
+}
+
+export interface AiUsage {
+  /** With the cached ones. */
+  inputTokens: number
+  cachedTokens: number
+  outputTokens: number
+}
+
+export interface AiReply {
+  text: string
+  usage: AiUsage
+}
+
+/** In USD per million tokens. */
+export interface AiPrice {
+  input: number
+  cached: number
+  output: number
+}
+
+/** One adapter for each AI. It throws `AiError`, never with words of people. */
+export interface AiProvider {
+  readonly model: string
+  readonly price: AiPrice
+  reply(request: AiRequest): Promise<AiReply>
+}
+
+export interface AiCallRepository {
+  /** Keeps `cost` aside. Null, without writing, if with it what was spent since then goes over the budget. */
+  start(
+    call: { purpose: string; userId: string | null; model: string; cost: number; at: Date },
+    budget: number,
+    since: Date,
+  ): Promise<string | null>
+  finish(id: string, result: { status: 'done' | 'failed'; usage: AiUsage | null; cost: number; durationMs: number }): Promise<void>
 }
 
 /** What changes in a memory, besides its own columns. */

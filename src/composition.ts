@@ -1,4 +1,6 @@
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify'
+import { OpenAi } from './adapters/ai/openai.ts'
+import { priceOf } from './adapters/ai/prices.ts'
 import { ConsoleEmail } from './adapters/email/console.ts'
 import { NoEmail } from './adapters/email/none.ts'
 import { SmtpEmail } from './adapters/email/smtp.ts'
@@ -8,32 +10,39 @@ import { RuleClassifier } from './adapters/intents/rules.ts'
 import { LibPhoneNumbers } from './adapters/phones/libphonenumber.ts'
 import { S3PhotoStorage } from './adapters/storage/s3.ts'
 import { createServer } from './adapters/http/server.ts'
+import { PrismaAiCalls } from './adapters/persistence/prisma-ai-calls.ts'
 import { PrismaFacts } from './adapters/persistence/prisma-facts.ts'
 import { PrismaFlags } from './adapters/persistence/prisma-flags.ts'
 import { PrismaJobs } from './adapters/persistence/prisma-jobs.ts'
+import { PrismaLoans } from './adapters/persistence/prisma-loans.ts'
 import { PrismaPhotos } from './adapters/persistence/prisma-photos.ts'
 import { PrismaIdentity } from './adapters/persistence/prisma-identity.ts'
 import { PrismaMemories } from './adapters/persistence/prisma-memories.ts'
 import { PrismaSpaces } from './adapters/persistence/prisma-spaces.ts'
 import { connect } from './adapters/persistence/prisma.ts'
+import { Ai } from './application/ai.ts'
 import { Auth } from './application/auth.ts'
 import { Facts } from './application/facts.ts'
 import { Flags } from './application/flags.ts'
 import { Indexer } from './application/indexer.ts'
 import { Intents } from './application/intents.ts'
 import { Jobs } from './application/jobs.ts'
+import { Loans } from './application/loans.ts'
 import { Memories } from './application/memories.ts'
 import { PhotoCleaner } from './application/photo-cleaner.ts'
 import { Photos } from './application/photos.ts'
 import type {
-  Clock, EmailSender, EmbeddingGenerator, IntentClassifier, PhoneNumbers, PhotoStorage,
+  AiProvider, Clock, EmailSender, EmbeddingGenerator, IntentClassifier, PhoneNumbers, PhotoStorage,
 } from './application/ports.ts'
+import { READ_MEMORY, Reader } from './application/reader.ts'
 import { Search } from './application/search.ts'
 import { Spaces } from './application/spaces.ts'
 import { Suggester } from './application/suggestions.ts'
 import type { Config } from './config.ts'
 
 export interface Overrides {
+  /** Null: a server without an AI. */
+  ai?: AiProvider | null
   email?: EmailSender | undefined
   embeddings?: EmbeddingGenerator
   classifier?: IntentClassifier
@@ -74,15 +83,25 @@ export async function compose(
   const photoRepository = new PrismaPhotos(db, clock)
   const cleaner = new PhotoCleaner(photoRepository, photoStorage, logger, clock)
   const spaces = new Spaces(new PrismaSpaces(db))
-  const memories = new Memories(repository, spaces, indexer.notify, clock)
-  const facts = new Facts(new PrismaFacts(db, clock), memories)
   const jobs = new Jobs(new PrismaJobs(db), logger, clock)
+  const provider = overrides.ai === undefined ? chooseAi(config) : overrides.ai
+  const ai = provider && new Ai(provider, new PrismaAiCalls(db), config.AI_MONTHLY_BUDGET_USD, logger, clock)
+  const factRepository = new PrismaFacts(db, clock)
+  const reader = new Reader(flags, () => memories, factRepository, ai, clock)
+  const notify = () => {
+    indexer.notify()
+    jobs.notify()
+  }
+  const memories: Memories = new Memories(repository, spaces, notify, clock, reader.plan)
+  jobs.on(READ_MEMORY, reader.read)
+  const facts = new Facts(factRepository, memories)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, flags, logger, clock)
 
   const server = await createServer(
     {
       auth,
       facts,
+      loans: new Loans(new PrismaLoans(db, clock)),
       identity: auth,
       flags,
       photos: new Photos(photoRepository, memories, photoRepository, photoStorage, flags, logger, cleaner.notify, clock),
@@ -115,6 +134,15 @@ export async function compose(
       await db.$disconnect()
     },
   }
+}
+
+/** Another AI is another adapter of `AiProvider`, chosen here. */
+function chooseAi(c: Config): AiProvider | null {
+  const [input, cached, output] = c.AI_PRICE ?? []
+  const price = c.AI_PRICE ? { input: input!, cached: cached!, output: output! } : priceOf(c.AI_PROVIDER_DEFAULT_MODEL)
+  return c.AI_PROVIDER_API_KEY && price
+    ? new OpenAi(c.AI_PROVIDER_API_URL, c.AI_PROVIDER_API_KEY, c.AI_PROVIDER_DEFAULT_MODEL, price)
+    : null
 }
 
 function chooseEmbeddings(c: Config): EmbeddingGenerator {

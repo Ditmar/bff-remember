@@ -1,3 +1,5 @@
+import type { LoanData } from './loans.ts'
+
 /**
  * Something known of a memory besides its words. The words are what the person
  * declared; a fact is what someone read in them, or in a photo or a document.
@@ -8,6 +10,8 @@ export interface Fact {
   kind: string
   /** Dates as 2026-12-30, amounts as "1250.00 BOB", the rest as it is written. */
   value: string
+  /** The parts of the value, when it has them. Only a `loan` does. */
+  data: LoanData | null
   status: FactStatus
   /** From 0 to 1. Null when nobody measured it. */
   confidence: number | null

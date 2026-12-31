@@ -32,6 +32,12 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'After saving a memory, the app offers what can be done with it, such as creating a contact. The person always confirms it.',
   },
+  factReading: {
+    enabled: false,
+    sentToApp: false,
+    description:
+      'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it. The text is then sent to that AI. It is a proposal until a person confirms it.',
+  },
 } as const satisfies Record<string, FlagDefinition>
 
 export type Flag = keyof typeof flagDefinitions

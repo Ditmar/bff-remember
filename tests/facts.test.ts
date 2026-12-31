@@ -27,7 +27,7 @@ afterAll(async () => {
 
 const TEXT = { type: 'text', id: null } as const
 const read = (kind: string, value: string, more: Partial<NewFact> = {}): NewFact => ({
-  id: randomUUID(), kind, value, status: 'extracted', confidence: 0.9, extractor: 'test-1',
+  id: randomUUID(), kind, value, data: null, status: 'extracted', confidence: 0.9, extractor: 'test-1',
   source: { ...TEXT, page: null, quote: value }, ...more,
 })
 const save = async (person: Person, text: string, more: object = {}) => (await person.call('POST', '/memories', { text, ...more })).body
