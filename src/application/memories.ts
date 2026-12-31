@@ -10,11 +10,14 @@ import {
   type MemoryChanges,
   type MemoryInput,
 } from '../domain/memory.ts'
-import type { Clock, MemoryFilter, MemoryRepository, Page, Place } from './ports.ts'
+import { type Action, type Audience, can, canWrite } from '../domain/permissions.ts'
+import type { Changed, Clock, MemoryFilter, MemoryRepository, Page, Place } from './ports.ts'
+import type { Entered, Spaces } from './spaces.ts'
 
 export class Memories {
   constructor(
     private readonly repository: MemoryRepository,
+    private readonly spaces: Spaces,
     /** Signals that there is something to index; does not wait for it. */
     private readonly notifyIndexer: () => void = () => {},
     private readonly clock: Clock = () => new Date(),
@@ -25,13 +28,15 @@ export class Memories {
    * duplicate the memory: the one already saved is returned.
    */
   async create(
-    place: Place,
+    place: Entered,
     input: MemoryInput,
     id: string = randomUUID(),
   ): Promise<{ memory: Memory; isNew: boolean }> {
     const existing = await this.savedBefore(place, id)
     if (existing) return { memory: existing, isNew: false }
 
+    if (!canWrite(place.space)) throw forbidden('You can only read in this space.')
+    if (input.audience) await this.checkAudience(place, input.audience)
     const memory = createMemory(id, place, input, this.clock())
     if (!(await this.repository.create(memory))) {
       const saved = await this.savedBefore(place, id)
@@ -52,22 +57,31 @@ export class Memories {
     return this.repository.list(place, filter)
   }
 
-  /** `seenAt` is the `updatedAt` the person was looking at when they made the changes. */
+  /** `seenAt` is the `updatedAt` the person was looking at when they made the changes. Only who wrote it says who sees it. */
   async edit(userId: string, id: string, changes: MemoryChanges, seenAt: Date): Promise<Memory> {
-    const current = await this.get(userId, id)
+    const { memory: current, place } = await this.getTo('edit', userId, id)
     if (current.updatedAt.getTime() !== seenAt.getTime()) throw changedElsewhere()
+    if (changes.audience) {
+      if (current.userId !== userId) throw forbidden('Only who wrote it can choose who sees it.')
+      await this.checkAudience(place, changes.audience)
+    }
     const edited = editMemory(current, changes, this.clock())
     const reindex = indexableContent(current) !== indexableContent(edited)
-    await this.save(userId, edited, current, { content: reindex, checklist: !sameChecklist(current.checklist, edited.checklist) })
+    await this.save(userId, edited, current, {
+      action: 'edit',
+      content: reindex,
+      checklist: !sameChecklist(current.checklist, edited.checklist),
+      audience: changes.audience !== undefined,
+    })
     if (!reindex) return edited
     this.notifyIndexer()
     return { ...edited, indexed: false }
   }
 
   async setCompleted(userId: string, id: string, completed: boolean): Promise<Memory> {
-    const current = await this.get(userId, id)
+    const { memory: current } = await this.getTo('complete', userId, id)
     const edited = setCompleted(current, completed, this.clock())
-    await this.save(userId, edited, current, { content: false, checklist: false })
+    await this.save(userId, edited, current, { action: 'complete', content: false, checklist: false, audience: false })
     return edited
   }
 
@@ -76,6 +90,7 @@ export class Memories {
    * don't get in the way of each other.
    */
   async setItemCompleted(userId: string, id: string, itemId: string, completed: boolean): Promise<Memory> {
+    await this.getTo('complete', userId, id)
     await this.repository.setItemCompleted(userId, id, itemId, completed, this.clock())
     const memory = await this.get(userId, id)
     if (!memory.checklist.some((item) => item.id === itemId)) {
@@ -85,7 +100,24 @@ export class Memories {
   }
 
   async delete(userId: string, id: string): Promise<void> {
+    await this.getTo('delete', userId, id)
     if (!(await this.repository.delete(userId, id))) throw notFound()
+  }
+
+  /** The memory, if the person can do that with it. One they can't see does not exist for them. */
+  async getTo(action: Action, userId: string, id: string): Promise<{ memory: Memory; place: Entered }> {
+    const memory = await this.get(userId, id)
+    const place = await this.spaces.enter(userId, memory.spaceId)
+    if (!can(action, place.space, memory.userId === userId)) throw forbidden("You can't do that with this memory.")
+    return { memory, place }
+  }
+
+  private async checkAudience({ spaceId, space }: Entered, audience: Audience): Promise<void> {
+    if (space.kind === 'personal') throw new AppError('invalid_input', 'Nobody else is in your personal space.')
+    if (audience.until && audience.until <= this.clock()) throw new AppError('past_date', 'Choose a date in the future.')
+    if (!(await this.spaces.areMembers(spaceId, audience.with))) {
+      throw new AppError('invalid_input', 'Choose people of this space.')
+    }
   }
 
   /** What an earlier try saved. The id of a memory that someone else wrote is taken. */
@@ -99,12 +131,16 @@ export class Memories {
     userId: string,
     edited: Memory,
     read: Memory,
-    changed: { content: boolean; checklist: boolean },
+    changed: Changed,
   ): Promise<void> {
     if (await this.repository.save(userId, edited, read.updatedAt, changed)) return
     await this.get(userId, read.id)
     throw changedElsewhere()
   }
+}
+
+function forbidden(message: string): AppError {
+  return new AppError('forbidden', message)
 }
 
 function alreadyInUse(): AppError {

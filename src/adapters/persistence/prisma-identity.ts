@@ -79,6 +79,18 @@ export class PrismaIdentity implements IdentityRepository {
     return emailVerifiedAt ? null : user
   }
 
+  async isLastOwner(id: string): Promise<boolean> {
+    const orphan = await this.db.space.findFirst({
+      where: {
+        kind: 'organization',
+        members: { some: { userId: id, role: 'owner' }, none: { userId: { not: id }, role: 'owner' } },
+        AND: { members: { some: { userId: { not: id } } } },
+      },
+      select: { id: true },
+    })
+    return orphan !== null
+  }
+
   async deleteUser(id: string): Promise<void> {
     const user = await this.db.user.findUnique({ where: { id }, select: { email: true } })
     if (!user) return

@@ -1,4 +1,4 @@
-import type { FastifyPluginAsync } from 'fastify'
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify'
 import type { ZodTypeProvider } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { AppError } from '../../domain/errors.ts'
@@ -18,7 +18,7 @@ const itemParams = z.object({ id: z.uuid().toLowerCase(), itemId: z.uuid().toLow
 const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
 export function memoryRoutes({ memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
-  const show = (memory: Memory) => present(memory, photos.urlOf)
+  const show = (memory: Memory, req: FastifyRequest) => present(memory, identityOf(req).id, photos.urlOf)
   return async (root) => {
     requireIdentity(root, identity)
     // Photos arrive as they are, not inside JSON.
@@ -48,7 +48,7 @@ export function memoryRoutes({ memories, search, identity, photos, spaces, sugge
       async (req) => {
         const { spaceId, ...filter } = req.query
         const page = await memories.list(await spaces.enter(identityOf(req).id, spaceId), filter)
-        return { ...page, items: await Promise.all(page.items.map(show)) }
+        return { ...page, items: await Promise.all(page.items.map((memory) => show(memory, req))) }
       },
     )
 
@@ -69,13 +69,13 @@ export function memoryRoutes({ memories, search, identity, photos, spaces, sugge
         // With another shape the answer would be a 500, and the memory is already saved.
         const checked = proposed && suggestionsOutput.safeParse(proposed)
         if (checked?.error) req.log.error({ error: checked.error.name }, 'Could not send the suggestions for a note')
-        const saved = await show(memory)
+        const saved = await show(memory, req)
         return res.status(isNew ? 201 : 200).send(checked?.success ? { ...saved, suggestions: checked.data } : saved)
       },
     )
 
     app.get('/memories/:id', { schema: { ...base, params, response: oneMemory } }, async (req) =>
-      show(await memories.get(identityOf(req).id, req.params.id)),
+      show(await memories.get(identityOf(req).id, req.params.id), req),
     )
 
     app.patch(
@@ -83,7 +83,7 @@ export function memoryRoutes({ memories, search, identity, photos, spaces, sugge
       { schema: { ...base, params, body: memoryChanges, response: oneMemory } },
       async (req) => {
         const { updatedAt, ...changes } = req.body
-        return show(await memories.edit(identityOf(req).id, req.params.id, changes, updatedAt))
+        return show(await memories.edit(identityOf(req).id, req.params.id, changes, updatedAt), req)
       },
     )
 
@@ -94,7 +94,7 @@ export function memoryRoutes({ memories, search, identity, photos, spaces, sugge
 
     for (const [action, completed] of [['complete', true], ['reopen', false]] as const) {
       app.post(`/memories/:id/${action}`, { schema: { ...base, params, response: oneMemory } }, async (req) =>
-        show(await memories.setCompleted(identityOf(req).id, req.params.id, completed)),
+        show(await memories.setCompleted(identityOf(req).id, req.params.id, completed), req),
       )
       app.post(
         `/memories/:id/checklist/:itemId/${action}`,
@@ -107,7 +107,7 @@ export function memoryRoutes({ memories, search, identity, photos, spaces, sugge
           },
         },
         async (req) =>
-          show(await memories.setItemCompleted(identityOf(req).id, req.params.id, req.params.itemId, completed)),
+          show(await memories.setItemCompleted(identityOf(req).id, req.params.id, req.params.itemId, completed), req),
       )
     }
 
@@ -169,7 +169,7 @@ export function memoryRoutes({ memories, search, identity, photos, spaces, sugge
       },
       async (req) => {
         const { mode, results } = await search.find(await spaces.enter(identityOf(req).id, req.body.spaceId), req.body.query, req.body.limit)
-        const shown = await Promise.all(results.map(async (r) => ({ memory: await show(r.memory), highlights: r.highlights })))
+        const shown = await Promise.all(results.map(async (r) => ({ memory: await show(r.memory, req), highlights: r.highlights })))
         return { mode, results: shown }
       },
     )

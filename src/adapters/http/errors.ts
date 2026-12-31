@@ -13,6 +13,7 @@ const STATUS: Record<ErrorCode, number> = {
   too_large: 413,
   too_many_photos: 409,
   storage_failed: 502,
+  forbidden: 403,
   not_found: 404,
   conflict: 409,
   not_a_task: 409,

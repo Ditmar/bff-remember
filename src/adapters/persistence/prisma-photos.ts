@@ -1,20 +1,23 @@
-import type { PhotoDeletionQueue, PhotoRepository } from '../../application/ports.ts'
+import type { Clock, PhotoDeletionQueue, PhotoRepository } from '../../application/ports.ts'
 import type { ImageType, Photo } from '../../domain/photo.ts'
-import { Prisma } from '../../generated/prisma/client.ts'
-import { isMember, memoriesOf } from './prisma-spaces.ts'
+import type { Prisma } from '../../generated/prisma/client.ts'
+import { allows, visibleTo } from './access.ts'
 import type { PrismaClient } from './prisma.ts'
 
 export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
-  constructor(private readonly db: PrismaClient) {}
+  constructor(
+    private readonly db: PrismaClient,
+    private readonly clock: Clock = () => new Date(),
+  ) {}
 
-  async find(userId: string, id: string): Promise<{ photo: Photo; isTheirs: boolean } | null> {
+  async find(userId: string, id: string): Promise<{ photo: Photo; isVisible: boolean } | null> {
     const row = await this.db.photo.findUnique({ where: { id } })
-    return row && { photo: photoOf(row), isTheirs: (await this.count(userId, row.memoryId)) !== null }
+    return row && { photo: photoOf(row), isVisible: (await this.count(userId, row.memoryId)) !== null }
   }
 
   async count(userId: string, memoryId: string): Promise<number | null> {
     const memory = await this.db.memory.findFirst({
-      where: { id: memoryId, ...memoriesOf(userId) },
+      where: { id: memoryId, ...visibleTo(userId, this.clock()) },
       select: { _count: { select: { photos: true } } },
     })
     return memory?._count.photos ?? null
@@ -29,7 +32,7 @@ export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
         SELECT ${photo.id}::uuid, m.id, ${photo.key}, ${photo.contentType}, ${photo.size}::int,
           ${photo.createdAt}::timestamptz
         FROM memories m
-        WHERE m.id = ${photo.memoryId}::uuid AND ${isMember(userId, Prisma.sql`m.space_id`)}
+        WHERE m.id = ${photo.memoryId}::uuid AND ${allows('edit', userId, this.clock())}
           AND (SELECT count(*) FROM photos p WHERE p.memory_id = m.id) < ${max}::int
         ON CONFLICT DO NOTHING`,
     ])
@@ -39,7 +42,10 @@ export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
   }
 
   async delete(userId: string, memoryId: string, id: string): Promise<boolean> {
-    const { count } = await this.db.photo.deleteMany({ where: { id, memoryId, memory: memoriesOf(userId) } })
+    const count = await this.db.$executeRaw`
+      DELETE FROM photos p USING memories m
+      WHERE p.id = ${id}::uuid AND p.memory_id = ${memoryId}::uuid AND m.id = p.memory_id
+        AND ${allows('edit', userId, this.clock())}`
     return count === 1
   }
 

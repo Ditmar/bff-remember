@@ -1,6 +1,7 @@
 import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
 import type { Memory } from '../domain/memory.ts'
+import type { Action } from '../domain/permissions.ts'
 import type { Photo } from '../domain/photo.ts'
 import type { Space } from '../domain/space.ts'
 
@@ -37,28 +38,41 @@ export interface Place {
   spaceId: string
 }
 
+/** What changes in a memory, besides its own columns. */
+export interface Changed {
+  /** What the person does: the database checks again that they can. */
+  action: Action
+  /** Invalidates the stored vector. */
+  content: boolean
+  /** Replaces the items. */
+  checklist: boolean
+  /** Replaces the people it is shared with. */
+  audience: boolean
+}
+
 export interface SpaceRepository {
   /** The personal one first. */
   list(userId: string): Promise<Space[]>
   /** Null if the person is not in it. */
   find(userId: string, spaceId: string): Promise<Space | null>
+  /** Whether all of them are in it. */
+  areMembers(spaceId: string, userIds: string[]): Promise<boolean>
 }
 
 /**
- * Every method takes who asks, and checks in the same query that they are in the
- * space of the memory: having been in it a moment ago is not enough.
+ * Every method takes who asks, and checks in the same query that they can see the
+ * memory and do that with it: having been able to a moment ago is not enough.
  */
 export interface MemoryRepository {
-  /** Returns false, without writing, if the id already exists or its author is not in the space. */
+  /** Returns false, without writing, if the id already exists or its author can't save in the space. */
   create(memory: Memory): Promise<boolean>
   get(userId: string, id: string): Promise<Memory | null>
   list(place: Place, filter: MemoryFilter): Promise<Page<Memory>>
   /**
    * Saves only if nobody changed it since `readAt` (its `updatedAt` when read);
-   * otherwise returns false. `content` invalidates the stored vector, and
-   * `checklist` replaces the items.
+   * otherwise returns false.
    */
-  save(userId: string, memory: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean>
+  save(userId: string, memory: Memory, readAt: Date, changed: Changed): Promise<boolean>
   /** Atomic. Does nothing if the item isn't there or is already so; otherwise the memory counts as changed. */
   setItemCompleted(userId: string, id: string, itemId: string, completed: boolean, now: Date): Promise<void>
   delete(userId: string, id: string): Promise<boolean>
@@ -166,6 +180,8 @@ export interface IdentityRepository {
   ensureVerifiedUser(email: string, now: Date): Promise<User>
   /** The account of an email that nobody has proved to own, or null if someone has. */
   ensureUnverifiedUser(email: string): Promise<User | null>
+  /** Whether some organization with more people would be left without an owner. */
+  isLastOwner(id: string): Promise<boolean>
   deleteUser(id: string): Promise<void>
   createSession(userId: string, session: NewSession): Promise<void>
   /**
@@ -179,9 +195,9 @@ export interface IdentityRepository {
 }
 
 export interface PhotoRepository {
-  /** `isTheirs`: whether that person is in the space of its memory. */
-  find(userId: string, id: string): Promise<{ photo: Photo; isTheirs: boolean } | null>
-  /** How many photos the memory has, or null if that person is not in its space. */
+  /** `isVisible`: whether that person can see its memory. */
+  find(userId: string, id: string): Promise<{ photo: Photo; isVisible: boolean } | null>
+  /** How many photos the memory has, or null if that person can't see it. */
   count(userId: string, memoryId: string): Promise<number | null>
   /** Safe with simultaneous requests: never goes over `max`. */
   add(userId: string, photo: Photo, max: number): Promise<'added' | 'taken' | 'full' | 'missing'>

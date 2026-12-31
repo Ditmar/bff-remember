@@ -1,15 +1,17 @@
-import type { IndexJob, IndexQueue, MemoryFilter, MemoryRepository, Page, Place } from '../../application/ports.ts'
+import type { Changed, Clock, IndexJob, IndexQueue, MemoryFilter, MemoryRepository, Page, Place } from '../../application/ports.ts'
 import { AppError } from '../../domain/errors.ts'
 import { FALLBACK_CONFIGURATION, type Language, textSearchConfigurations } from '../../domain/language.ts'
 import { indexableContent, type Memory } from '../../domain/memory.ts'
+import type { Visibility } from '../../domain/permissions.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
+import { allows, canSaveIn, isVisible, visibleTo } from './access.ts'
 import { photoOf } from './prisma-photos.ts'
-import { isMember, memoriesOf } from './prisma-spaces.ts'
 import type { PrismaClient } from './prisma.ts'
 
 const whole = {
   photos: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] },
   checklist: { orderBy: { position: 'asc' } },
+  shares: { select: { userId: true }, orderBy: { userId: 'asc' } },
 } satisfies Prisma.MemoryInclude
 type Row = Prisma.MemoryGetPayload<{ include: typeof whole }>
 
@@ -31,6 +33,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     private readonly defaultLanguage: Language,
     /** Model in use: memories indexed with another one can't be found by meaning. */
     private readonly model: string,
+    private readonly clock: Clock = () => new Date(),
   ) {}
 
   async create(m: Memory): Promise<boolean> {
@@ -39,21 +42,21 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const created = await this.db.$queryRaw<{ id: string }[]>`
       WITH saved AS (
         INSERT INTO memories (id, user_id, space_id, text, person, place, item, is_task, due_at, due_has_time, completed_at,
-          mentioned_at, mentioned_has_time, language, created_at, updated_at, next_index_at)
+          mentioned_at, mentioned_has_time, language, visibility, shared_until, created_at, updated_at, next_index_at)
         SELECT ${m.id}::uuid, ${m.userId}::uuid, ${m.spaceId}::uuid, ${c.text}, ${c.person}, ${c.place}, ${c.item}, ${c.isTask}::boolean,
           ${c.dueAt}::timestamptz, ${c.dueHasTime}::boolean, ${c.completedAt}::timestamptz,
           ${c.mentionedAt}::timestamptz, ${c.mentionedHasTime}::boolean, ${c.language},
-          ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
-        WHERE ${isMember(m.userId, Prisma.sql`${m.spaceId}::uuid`)}
+          ${c.visibility}, ${c.sharedUntil}::timestamptz, ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
+        WHERE ${canSaveIn(m.spaceId, m.userId)}
         ON CONFLICT DO NOTHING
         RETURNING id
-      ), items AS (${insertItems(m)})
+      ), items AS (${insertItems(m)}), shares AS (${insertShares(m)})
       SELECT id FROM saved`
     return created.length === 1
   }
 
   async get(userId: string, id: string): Promise<Memory | null> {
-    const row = await this.db.memory.findFirst({ where: { id, ...memoriesOf(userId) }, include: whole })
+    const row = await this.db.memory.findFirst({ where: { id, ...visibleTo(userId, this.clock()) }, include: whole })
     return row && this.toDomain(row)
   }
 
@@ -63,7 +66,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const byDue = pending || dated
     const same = (value: string) => ({ equals: value, mode: 'insensitive' as const })
     const base: Prisma.MemoryWhereInput = {
-      ...memoriesOf(userId, spaceId),
+      ...visibleTo(userId, this.clock(), spaceId),
       ...(pending && { isTask: true, completedAt: null }),
       ...(dated && {
         isTask: true,
@@ -126,45 +129,40 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     }
   }
 
-  async save(userId: string, m: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean> {
-    if (!changed.checklist) {
-      const { count } = await this.db.memory.updateMany({
-        where: { id: m.id, ...memoriesOf(userId), updatedAt: readAt },
-        data: {
-          ...columns(m),
-          ...(changed.content && {
-            embeddingModel: null,
-            revision: { increment: 1 },
-            indexAttempts: 0,
-            nextIndexAt: m.updatedAt,
-          }),
-        },
-      })
-      return count === 1
-    }
-    // One statement, for the memory and its list. The items are replaced only if the memory was saved.
+  async save(userId: string, m: Memory, readAt: Date, changed: Changed): Promise<boolean> {
+    // One statement, for the memory with its list and its people. They are replaced only if the memory was saved.
     const c = columns(m)
     const reindex = changed.content
       ? Prisma.sql`, embedding_model = NULL, revision = revision + 1, index_attempts = 0, next_index_at = ${m.updatedAt}::timestamptz`
       : Prisma.empty
-    const saved = await this.db.$queryRaw<{ id: string }[]>`
-      WITH saved AS (
-        UPDATE memories
-        SET text = ${c.text}, person = ${c.person}, place = ${c.place}, item = ${c.item}, is_task = ${c.isTask}::boolean,
-          due_at = ${c.dueAt}::timestamptz, due_has_time = ${c.dueHasTime}::boolean,
-          completed_at = ${c.completedAt}::timestamptz, mentioned_at = ${c.mentionedAt}::timestamptz,
-          mentioned_has_time = ${c.mentionedHasTime}::boolean, language = ${c.language},
-          updated_at = ${c.updatedAt}::timestamptz${reindex}
-        WHERE id = ${m.id}::uuid AND ${isMember(userId, Prisma.sql`memories.space_id`)} AND updated_at = ${readAt}::timestamptz
-        RETURNING id
-      ), removed AS (
+    const checklist = changed.checklist
+      ? Prisma.sql`, removed AS (
         DELETE FROM checklist_items i USING saved
         WHERE i.memory_id = saved.id AND i.id <> ALL (${m.checklist.map(({ id }) => id)}::uuid[])
       ), items AS (
         ${insertItems(m)}
         ON CONFLICT (memory_id, id) DO UPDATE
         SET text = excluded.text, position = excluded.position, completed_at = excluded.completed_at
-      )
+      )`
+      : Prisma.empty
+    const audience = changed.audience
+      ? Prisma.sql`, unshared AS (
+        DELETE FROM memory_shares sh USING saved
+        WHERE sh.memory_id = saved.id AND sh.user_id <> ALL (${m.audience.with}::uuid[])
+      ), shares AS (${insertShares(m)} ON CONFLICT DO NOTHING)`
+      : Prisma.empty
+    const saved = await this.db.$queryRaw<{ id: string }[]>`
+      WITH saved AS (
+        UPDATE memories m
+        SET text = ${c.text}, person = ${c.person}, place = ${c.place}, item = ${c.item}, is_task = ${c.isTask}::boolean,
+          due_at = ${c.dueAt}::timestamptz, due_has_time = ${c.dueHasTime}::boolean,
+          completed_at = ${c.completedAt}::timestamptz, mentioned_at = ${c.mentionedAt}::timestamptz,
+          mentioned_has_time = ${c.mentionedHasTime}::boolean, language = ${c.language},
+          visibility = ${c.visibility}, shared_until = ${c.sharedUntil}::timestamptz,
+          updated_at = ${c.updatedAt}::timestamptz${reindex}
+        WHERE m.id = ${m.id}::uuid AND m.updated_at = ${readAt}::timestamptz AND ${allows(changed.action, userId, this.clock())}
+        RETURNING id
+      )${checklist}${audience}
       SELECT id FROM saved`
     return saved.length === 1
   }
@@ -174,7 +172,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     // goes forward, so that an edit of what was there before is refused.
     await this.db.$executeRaw`
       WITH mine AS (
-        SELECT id FROM memories WHERE id = ${id}::uuid AND ${isMember(userId, Prisma.sql`memories.space_id`)} FOR UPDATE
+        SELECT m.id FROM memories m WHERE m.id = ${id}::uuid AND ${allows('complete', userId, this.clock())} FOR UPDATE
       ), changed AS (
         UPDATE checklist_items i
         SET completed_at = CASE WHEN ${completed}::boolean THEN ${now}::timestamptz END
@@ -188,7 +186,8 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   }
 
   async delete(userId: string, id: string): Promise<boolean> {
-    const { count } = await this.db.memory.deleteMany({ where: { id, ...memoriesOf(userId) } })
+    const count = await this.db.$executeRaw`
+      DELETE FROM memories m WHERE m.id = ${id}::uuid AND ${allows('delete', userId, this.clock())}`
     return count === 1
   }
 
@@ -199,9 +198,9 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const v = JSON.stringify(vector)
     const ranked = await this.db.$queryRaw<{ id: string }[]>`
       WITH compared AS (
-        SELECT id, created_at, 1 - (embedding <=> ${v}::vector) AS similarity
-        FROM memories
-        WHERE space_id = ${spaceId}::uuid AND ${isMember(userId, Prisma.sql`${spaceId}::uuid`)} AND embedding_model = ${model}
+        SELECT m.id, m.created_at, 1 - (m.embedding <=> ${v}::vector) AS similarity
+        FROM memories m
+        WHERE m.space_id = ${spaceId}::uuid AND ${isVisible(userId, this.clock())} AND m.embedding_model = ${model}
       )
       SELECT id FROM compared
       WHERE similarity >= ${minSimilarity}::float8
@@ -226,7 +225,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
         SELECT m.id, m.created_at, m.embedding_model IS NOT DISTINCT FROM ${this.model} AS indexed,
           ${configuration} AS configuration, concat_ws(' ', m.text, m.person, m.place, m.item) AS content
         FROM memories m
-        WHERE m.space_id = ${spaceId}::uuid AND ${isMember(userId, Prisma.sql`${spaceId}::uuid`)}
+        WHERE m.space_id = ${spaceId}::uuid AND ${isVisible(userId, this.clock())}
       ), matches AS (
         SELECT mine.id, mine.created_at, mine.indexed, cardinality(d.words) AS asked,
           (SELECT count(*) FROM unnest(d.words) AS word WHERE word = ANY (tsvector_to_array(d.doc))) AS matched,
@@ -289,7 +288,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   private async load(userId: string, ranked: { id: string }[]): Promise<Memory[]> {
     if (ranked.length === 0) return []
     const rows = await this.db.memory.findMany({
-      where: { ...memoriesOf(userId), id: { in: ranked.map((r) => r.id) } },
+      where: { ...visibleTo(userId, this.clock()), id: { in: ranked.map((r) => r.id) } },
       include: whole,
     })
     const byId = new Map(rows.map((r) => [r.id, this.toDomain(r)]))
@@ -301,6 +300,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       id: r.id,
       userId: r.userId,
       spaceId: r.spaceId,
+      audience: { visibility: r.visibility as Visibility, with: r.shares.map(({ userId }) => userId), until: r.sharedUntil },
       text: r.text,
       person: r.person,
       place: r.place,
@@ -331,6 +331,8 @@ function columns(m: Memory) {
     mentionedAt: m.mentionedDate?.at ?? null,
     mentionedHasTime: m.mentionedDate?.hasTime ?? true,
     language: m.language,
+    visibility: m.audience.visibility,
+    sharedUntil: m.audience.until,
     updatedAt: m.updatedAt,
   }
 }
@@ -343,6 +345,15 @@ function insertItems({ checklist }: Memory): Prisma.Sql {
     SELECT saved.id, i.id, i.text, i.position, i.completed_at
     FROM saved, jsonb_to_recordset(${JSON.stringify(rows)}::jsonb)
       AS i(id uuid, text text, position int, completed_at timestamptz)`
+}
+
+/** The people a memory is shared with, written in the same statement, as `saved`. */
+function insertShares({ spaceId, audience }: Memory): Prisma.Sql {
+  return Prisma.sql`
+    INSERT INTO memory_shares (memory_id, space_id, user_id)
+    SELECT saved.id, ms.space_id, ms.user_id
+    FROM saved, memberships ms
+    WHERE ms.space_id = ${spaceId}::uuid AND ms.user_id = ANY (${audience.with}::uuid[])`
 }
 
 interface Cursor {

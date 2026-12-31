@@ -67,7 +67,9 @@ What the app needs to know:
 Each memory is in one space: the personal one of someone, a household or an organization. `POST /memories`, `GET /memories` and `POST /search` take a `spaceId`, and use the personal one without it, so apps from before spaces work as always. A space that the person is not in is the same as one that does not exist: 404.
 
 - The personal space has the id of the person. The database creates it with the account, and nobody else can enter it.
-- Every query checks the membership itself (`isMember` and `memoriesOf`, in `prisma-spaces.ts`): use them in any new one.
+- In a household or an organization, `audience` says who sees a memory: everyone, some members or nobody else, and until when. Only who wrote it can change it. Being the owner of the space does not let anyone read what is private.
+- What each role can do is in one table, `src/domain/permissions.ts`. The use cases ask it to answer 403, and every query asks it again (`src/adapters/persistence/access.ts`), so that leaving a space or losing a role works at once. A test fails if a query of memories does not.
+- Sharing needs a verified email. The database checks it.
 - A space without members is deleted, with its memories.
 - A server from before spaces works with the migrated database. To undo the migration anyway, see `prisma/rollback`.
 

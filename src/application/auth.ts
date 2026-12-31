@@ -112,7 +112,10 @@ export class Auth implements IdentityProvider {
   }
 
   /** Deletes the account with all its memories and sessions. */
-  deleteAccount(userId: string): Promise<void> {
+  async deleteAccount(userId: string): Promise<void> {
+    if (await this.repository.isLastOwner(userId)) {
+      throw new AppError('conflict', 'Make someone else the owner of your organization first.')
+    }
     return this.repository.deleteUser(userId)
   }
 

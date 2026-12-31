@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory } from '../../domain/memory.ts'
 import type { Photo } from '../../domain/photo.ts'
-import type { Role, SpaceKind } from '../../domain/space.ts'
+import { personalSpaceOf, type Role, type SpaceKind } from '../../domain/space.ts'
 
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
 
@@ -82,6 +82,17 @@ const mentionedDate = z
     'The date that the words mention, such as "tomorrow", calculated on the phone. Without a time, `at` is the last millisecond of that day. It creates nothing to do and no reminder. If it is missing when the text changes, the memory is left without one',
   )
 
+const audience = z
+  .strictObject({
+    visibility: z.enum(['space', 'selected', 'private']),
+    with: z.array(z.uuid().toLowerCase()).max(200).default([]).describe('Ids of members. Only with `selected`'),
+    until: date.nullable().default(null).describe('From then on, only who wrote it sees it'),
+  })
+  .refine((a) => (a.visibility === 'selected') === a.with.length > 0, { path: ['with'], message: 'Choose who sees it.' })
+  .refine((a) => a.visibility !== 'private' || !a.until, { path: ['until'], message: 'Nobody else sees it already.' })
+  .optional()
+  .describe('Who sees it in a household or an organization, besides who wrote it. Without it, everyone in the space')
+
 /** Whatever it is, it never stops a note from being saved. */
 const region = z
   .string()
@@ -100,6 +111,7 @@ export const newMemory = z.strictObject({
   checklist: checklist.optional().describe('Things to check off, in order'),
   language: language.optional(),
   mentionedDate,
+  audience,
   region,
 })
 
@@ -113,6 +125,7 @@ export const memoryChanges = z
     checklist: checklist.optional().describe('The whole list, in order: an item that is missing is removed'),
     language: language.optional(),
     mentionedDate,
+    audience,
     updatedAt: date.describe('As last received. If the memory has changed since then, the answer is 409'),
   })
   .refine((c) => Object.keys(c).length > 1, 'Send at least one change.')
@@ -147,6 +160,16 @@ export const memoryOutput = z.object({
     .object({ at: z.string(), hasTime: z.boolean() })
     .nullable()
     .describe('The date that the words mention, only to find the memory. It is not a to-do'),
+  shared: z
+    .object({
+      spaceId: z.string(),
+      authorId: z.string(),
+      visibility: z.enum(['space', 'selected', 'private']),
+      with: z.array(z.string()).optional().describe('Only for who wrote it'),
+      until: z.string().nullable(),
+    })
+    .optional()
+    .describe('Only in a household or an organization'),
 })
 
 export const suggestionsOutput = z.object({
@@ -224,7 +247,8 @@ export async function presentPhoto(photo: Photo, urlOf: PhotoUrl): Promise<z.inf
   return url === null ? null : { id: photo.id, url }
 }
 
-export async function present(m: Memory, urlOf: PhotoUrl): Promise<z.infer<typeof memoryOutput>> {
+/** `userId`: who is going to see it. */
+export async function present(m: Memory, userId: string, urlOf: PhotoUrl): Promise<z.infer<typeof memoryOutput>> {
   const photos = await Promise.all(m.photos.map((photo) => presentPhoto(photo, urlOf)))
   return {
     id: m.id,
@@ -244,5 +268,14 @@ export async function present(m: Memory, urlOf: PhotoUrl): Promise<z.infer<typeo
     updatedAt: m.updatedAt.toISOString(),
     checklist: m.checklist.map(({ id, text, completedAt }) => ({ id, text, completedAt: completedAt?.toISOString() ?? null })),
     mentionedDate: m.mentionedDate && { at: m.mentionedDate.at.toISOString(), hasTime: m.mentionedDate.hasTime },
+    ...(m.spaceId !== personalSpaceOf(m.userId) && {
+      shared: {
+        spaceId: m.spaceId,
+        authorId: m.userId,
+        visibility: m.audience.visibility,
+        ...(m.userId === userId && { with: m.audience.with }),
+        until: m.audience.until?.toISOString() ?? null,
+      },
+    }),
   }
 }

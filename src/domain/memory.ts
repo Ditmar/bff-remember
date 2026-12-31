@@ -1,5 +1,6 @@
 import { AppError } from './errors.ts'
 import type { Language } from './language.ts'
+import { type Audience, EVERYONE } from './permissions.ts'
 import type { Photo } from './photo.ts'
 
 export interface Task {
@@ -32,6 +33,7 @@ export interface Memory {
   /** Who wrote it. */
   userId: string
   spaceId: string
+  audience: Audience
   /** The person's own words. Never rewritten. */
   text: string
   person: string | null
@@ -62,6 +64,7 @@ export interface MemoryInput {
   checklist?: { id: string; text: string; completed: boolean }[] | undefined
   language?: Language | undefined
   mentionedDate?: MentionedDate | null | undefined
+  audience?: Audience | undefined
 }
 
 export type MemoryChanges = { [K in keyof MemoryInput]?: MemoryInput[K] | undefined }
@@ -77,6 +80,7 @@ export function createMemory(
     id,
     userId,
     spaceId,
+    audience: input.audience ?? EVERYONE,
     text: input.text,
     person: input.person ?? null,
     place: input.place ?? null,
@@ -100,6 +104,7 @@ export function editMemory(current: Memory, changes: MemoryChanges, now: Date): 
     place: changes.place === undefined ? current.place : changes.place,
     item: changes.item === undefined ? current.item : changes.item,
     language: changes.language ?? current.language,
+    audience: changes.audience ?? current.audience,
     checklist: changes.checklist ? listOf(changes.checklist, current.checklist, now) : current.checklist,
     updatedAt: now,
   }

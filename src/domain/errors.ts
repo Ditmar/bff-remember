@@ -9,6 +9,7 @@ export type ErrorCode =
   | 'too_large'
   | 'too_many_photos'
   | 'storage_failed'
+  | 'forbidden'
   | 'not_found'
   | 'conflict'
   | 'not_a_task'

@@ -10,11 +10,11 @@ datasource db {
 }
 
 model User {
-  id              String    @id @default(uuid()) @db.Uuid
-  email           String    @unique
+  id              String       @id @default(uuid()) @db.Uuid
+  email           String       @unique
   /// When the person proved that the email is theirs, with a code. Null if they never did.
-  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  emailVerifiedAt DateTime?    @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions        Session[]
   memories        Memory[]
   memberships     Membership[]
@@ -43,13 +43,14 @@ model Space {
 }
 
 model Membership {
-  spaceId   String   @map("space_id") @db.Uuid
-  userId    String   @map("user_id") @db.Uuid
+  spaceId   String        @map("space_id") @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
   /// See Role in src/domain/space.ts.
   role      String
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  space     Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shares    MemoryShare[]
 
   @@id([spaceId, userId])
   @@index([userId])
@@ -131,6 +132,10 @@ model Memory {
   /// The date its words mention, only to find it: it is not a to-do. Without a time, as in dueAt.
   mentionedAt      DateTime? @map("mentioned_at") @db.Timestamptz(3)
   mentionedHasTime Boolean   @default(true) @map("mentioned_has_time")
+  /// space, selected or private. Who wrote it always sees it.
+  visibility       String    @default("space")
+  /// From then on, only who wrote it sees it.
+  sharedUntil      DateTime? @map("shared_until") @db.Timestamptz(3)
   /// ISO 639 code, such as "es". Null for memories saved before the app sent it.
   language         String?
   createdAt        DateTime  @map("created_at") @db.Timestamptz(3)
@@ -147,11 +152,25 @@ model Memory {
   space          Space                        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   photos         Photo[]
   checklist      ChecklistItem[]
+  shares         MemoryShare[]
 
   @@index([userId, createdAt, id])
   @@index([spaceId, createdAt, id])
   @@index([embeddingModel, nextIndexAt])
   @@map("memories")
+}
+
+/// Who sees a memory with the visibility `selected`. It goes with the membership.
+model MemoryShare {
+  memoryId   String     @map("memory_id") @db.Uuid
+  spaceId    String     @map("space_id") @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  memory     Memory     @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  membership Membership @relation(fields: [spaceId, userId], references: [spaceId, userId], onDelete: Cascade)
+
+  @@id([memoryId, userId])
+  @@index([spaceId, userId])
+  @@map("memory_shares")
 }
 
 model ChecklistItem {

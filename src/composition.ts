@@ -59,15 +59,17 @@ export async function compose(
 
   const db = connect(config.DATABASE_URL)
   const defaultLanguage = config.SEARCH_LANGUAGE === 'spanish' ? 'es' : 'en'
-  const repository = new PrismaMemories(db, defaultLanguage, embeddings.model)
+  const repository = new PrismaMemories(db, defaultLanguage, embeddings.model, clock)
   const indexer = new Indexer(repository, embeddings, logger, clock)
   const photoStorage = overrides.photoStorage === undefined ? choosePhotoStorage(config) : overrides.photoStorage
   // Without somewhere to keep them, nobody can add photos.
   const fixed = photoStorage ? config.flags : { ...config.flags, photos: false }
   const flags = new Flags(new PrismaFlags(db), logger, clock, fixed)
   const intents = new Intents(overrides.classifier ?? new RuleClassifier(), logger)
-  const photoRepository = new PrismaPhotos(db)
+  const photoRepository = new PrismaPhotos(db, clock)
   const cleaner = new PhotoCleaner(photoRepository, photoStorage, logger, clock)
+  const spaces = new Spaces(new PrismaSpaces(db))
+  const memories = new Memories(repository, spaces, indexer.notify, clock)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, flags, logger, clock)
 
   const server = await createServer(
@@ -75,10 +77,10 @@ export async function compose(
       auth,
       identity: auth,
       flags,
-      photos: new Photos(photoRepository, photoRepository, photoStorage, flags, logger, cleaner.notify, clock),
-      memories: new Memories(repository, indexer.notify, clock),
+      photos: new Photos(photoRepository, memories, photoRepository, photoStorage, flags, logger, cleaner.notify, clock),
+      memories,
       suggester: new Suggester(flags, intents, overrides.phones ?? new LibPhoneNumbers(), logger),
-      spaces: new Spaces(new PrismaSpaces(db)),
+      spaces,
       search: new Search(repository, embeddings, logger),
       checkHealth: async () => {
         await db.$queryRaw`SELECT 1`
