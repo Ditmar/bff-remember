@@ -5,21 +5,34 @@ import { AppError } from '../../domain/errors.ts'
 import { sayableKinds } from '../../domain/fact.ts'
 import type { Memory } from '../../domain/memory.ts'
 import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
+import { isTimeZone } from '../../domain/zones.ts'
 import { identityOf, requireIdentity } from './identity.ts'
 import {
   audience, date, errorOutput, factValue, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
-  searchFilter, spaceId, suggestionsOutput, words,
+  searchFilter, spaceId, suggestionsOutput, text as noteText, words,
 } from './schemas.ts'
 import type { Services } from './server.ts'
 
 const base = { tags: ['memories'], security: [{ token: [] }] }
 const params = z.object({ id: z.uuid().toLowerCase() })
+const contextOutput = z.object({
+  context: z
+    .object({
+      person: z.string().nullable(),
+      place: z.string().nullable(),
+      item: z.string().nullable(),
+      task: z.object({ dueAt: z.string().nullable(), hasTime: z.boolean() }).nullable().describe('null: it is nothing to do'),
+      mentionedDate: z.object({ at: z.string(), hasTime: z.boolean() }).nullable().describe('The day it is about, if it is not the one of `task`'),
+    })
+    .nullable()
+    .describe('null: it could not be read, and has to be saved as it is'),
+})
 const oneMemory = { 200: memoryOutput, '4xx': errorOutput }
 const itemParams = z.object({ id: z.uuid().toLowerCase(), itemId: z.uuid().toLowerCase() })
 const factParams = z.object({ id: z.uuid().toLowerCase(), factId: z.uuid().toLowerCase() })
 const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
-export function memoryRoutes({ documents, facts, memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
+export function memoryRoutes({ contextReader, documents, facts, memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
   const show = (memory: Memory, req: FastifyRequest) => present(memory, identityOf(req).id, photos.urlOf, documents.urlOf)
   return async (root) => {
     requireIdentity(root, identity)
@@ -73,6 +86,34 @@ export function memoryRoutes({ documents, facts, memories, search, identity, pho
         if (checked?.error) req.log.error({ error: checked.error.name }, 'Could not send the suggestions for a note')
         const saved = await show(memory, req)
         return res.status(isNew ? 201 : 200).send(checked?.success ? { ...saved, suggestions: checked.data } : saved)
+      },
+    )
+
+    app.post(
+      '/memories/context',
+      {
+        config: { rateLimit: { max: 20, timeWindow: '1 minute' } },
+        schema: {
+          ...base,
+          summary: 'What a text says of itself, read by an AI before it is saved. It stores nothing: send what is useful with `POST /memories`',
+          body: z.strictObject({
+            text: noteText,
+            timeZone: z.string().max(60).refine(isTimeZone, 'Use a time zone such as America/La_Paz.'),
+            writtenAt: date.optional().describe('When the words were written, that says which day "tomorrow" is. Without it, now'),
+          }),
+          response: { 200: contextOutput, '4xx': errorOutput },
+        },
+      },
+      async (req) => {
+        const context = await contextReader.read(identityOf(req).id, req.body)
+        const { task, mentionedDate } = context ?? {}
+        return {
+          context: context && {
+            ...context,
+            task: task ? { ...task, dueAt: task.dueAt?.toISOString() ?? null } : null,
+            mentionedDate: mentionedDate ? { ...mentionedDate, at: mentionedDate.at.toISOString() } : null,
+          },
+        }
       },
     )
 
