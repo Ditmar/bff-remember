@@ -6,6 +6,7 @@ import swaggerUi from '@fastify/swagger-ui'
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from 'fastify'
 import { jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import type { Auth } from '../../application/auth.ts'
+import type { Devices } from '../../application/devices.ts'
 import type { Documents } from '../../application/documents.ts'
 import type { Facts } from '../../application/facts.ts'
 import type { FileReader } from '../../application/file-reader.ts'
@@ -19,6 +20,7 @@ import type { Spaces } from '../../application/spaces.ts'
 import type { Suggester } from '../../application/suggestions.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
+import { deviceRoutes } from './device-routes.ts'
 import { documentRoutes } from './document-routes.ts'
 import { flagRoutes } from './flag-routes.ts'
 import { loanRoutes } from './loan-routes.ts'
@@ -27,6 +29,7 @@ import { spaceRoutes } from './space-routes.ts'
 
 export interface Services {
   auth: Auth
+  devices: Devices
   documents: Documents
   facts: Facts
   fileReader: FileReader
@@ -85,6 +88,7 @@ export async function createServer(services: Services, options: ServerOptions): 
   await app.register(spaceRoutes(services), { prefix: '/v1' })
   await app.register(memoryRoutes(services), { prefix: '/v1' })
   await app.register(documentRoutes(services, options.maxDocumentBytes), { prefix: '/v1' })
+  await app.register(deviceRoutes(services), { prefix: '/v1' })
   await app.register(loanRoutes(services), { prefix: '/v1' })
   return app
 }

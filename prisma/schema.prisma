@@ -10,11 +10,11 @@ datasource db {
 }
 
 model User {
-  id              String       @id @default(uuid()) @db.Uuid
-  email           String       @unique
+  id              String         @id @default(uuid()) @db.Uuid
+  email           String         @unique
   /// When the person proved that the email is theirs, with a code. Null if they never did.
-  emailVerifiedAt DateTime?    @map("email_verified_at") @db.Timestamptz(3)
-  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  emailVerifiedAt DateTime?      @map("email_verified_at") @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions        Session[]
   memories        Memory[]
   memberships     Membership[]
@@ -22,6 +22,8 @@ model User {
   sentInvitations Invitation[]
   resolvedFacts   MemoryFact[]
   aiCalls         AiCall[]
+  devices         Device[]
+  notifications   Notification[]
   jobs            Job[]
 
   @@map("users")
@@ -113,6 +115,7 @@ model Session {
   expiresAt           DateTime  @map("expires_at") @db.Timestamptz(3)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  device              Device?
 
   @@index([userId])
   @@map("sessions")
@@ -164,6 +167,7 @@ model Memory {
   facts          MemoryFact[]
   documents      Document[]
   readings       FileReading[]
+  notifications  Notification[]
 
   @@unique([userId, source, sourceId])
   @@index([userId, createdAt, id])
@@ -348,4 +352,51 @@ model FileReading {
 
   @@index([memoryId])
   @@map("file_readings")
+}
+
+/// The phone of a session. Signing out forgets it.
+model Device {
+  sessionId    String   @id @map("session_id") @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  pushToken    String   @unique @map("push_token")
+  platform     String
+  timeZone     String   @map("time_zone")
+  language     String
+  showsContent Boolean  @default(false) @map("shows_content")
+  updatedAt    DateTime @map("updated_at") @db.Timestamptz(3)
+  session      Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("devices")
+}
+
+/// What a person was warned about. It has no words.
+model Notification {
+  id         String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String     @map("user_id") @db.Uuid
+  memoryId   String     @map("memory_id") @db.Uuid
+  kind       String
+  /// Nobody is warned twice of the same.
+  key        String
+  createdAt  DateTime   @map("created_at") @db.Timestamptz(3)
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memory     Memory     @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  deliveries Delivery[]
+
+  @@unique([userId, key])
+  @@index([memoryId])
+  @@map("notifications")
+}
+
+/// Each phone it was sent to.
+model Delivery {
+  notificationId String       @map("notification_id") @db.Uuid
+  pushToken      String       @map("push_token")
+  /// To ask the push service how it went.
+  ticket         String?
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([notificationId, pushToken])
+  @@map("deliveries")
 }

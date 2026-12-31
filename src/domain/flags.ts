@@ -32,6 +32,11 @@ export const flagDefinitions = {
     sentToApp: true,
     description: 'After saving a memory, the app offers what can be done with it, such as creating a contact. The person always confirms it.',
   },
+  serverNotifications: {
+    enabled: false,
+    sentToApp: true,
+    description: 'The server warns the phones of what is due in shared spaces. The personal reminders are always of the phone. It is always off on a server with PUSH=none.',
+  },
   documents: {
     enabled: false,
     sentToApp: false,

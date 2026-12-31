@@ -9,6 +9,7 @@ import { LocalEmbeddings } from './adapters/embeddings/local.ts'
 import { VoyageEmbeddings } from './adapters/embeddings/voyage.ts'
 import { WorkerInspector } from './adapters/files/inspector.ts'
 import { RuleClassifier } from './adapters/intents/rules.ts'
+import { ExpoPush } from './adapters/push/expo.ts'
 import { LibPhoneNumbers } from './adapters/phones/libphonenumber.ts'
 import { S3PhotoStorage } from './adapters/storage/s3.ts'
 import { createServer } from './adapters/http/server.ts'
@@ -18,6 +19,7 @@ import { PrismaFacts } from './adapters/persistence/prisma-facts.ts'
 import { PrismaFlags } from './adapters/persistence/prisma-flags.ts'
 import { PrismaJobs } from './adapters/persistence/prisma-jobs.ts'
 import { PrismaLoans } from './adapters/persistence/prisma-loans.ts'
+import { PrismaNotifications } from './adapters/persistence/prisma-notifications.ts'
 import { PrismaPhotos } from './adapters/persistence/prisma-photos.ts'
 import { PrismaIdentity } from './adapters/persistence/prisma-identity.ts'
 import { PrismaMemories } from './adapters/persistence/prisma-memories.ts'
@@ -25,6 +27,7 @@ import { PrismaSpaces } from './adapters/persistence/prisma-spaces.ts'
 import { connect } from './adapters/persistence/prisma.ts'
 import { Ai } from './application/ai.ts'
 import { Auth } from './application/auth.ts'
+import { Devices } from './application/devices.ts'
 import { Documents } from './application/documents.ts'
 import { Facts } from './application/facts.ts'
 import { FileReader, READ_FILE } from './application/file-reader.ts'
@@ -34,10 +37,11 @@ import { Intents } from './application/intents.ts'
 import { Jobs } from './application/jobs.ts'
 import { Loans } from './application/loans.ts'
 import { Memories } from './application/memories.ts'
+import { CHECK, Notifier, SEND } from './application/notifier.ts'
 import { PhotoCleaner } from './application/photo-cleaner.ts'
 import { Photos } from './application/photos.ts'
 import type {
-  AiProvider, Clock, EmailSender, EmbeddingGenerator, IntentClassifier, PhoneNumbers, PhotoStorage, Transcriber,
+  AiProvider, Clock, EmailSender, EmbeddingGenerator, IntentClassifier, PhoneNumbers, PhotoStorage, PushSender, Transcriber,
 } from './application/ports.ts'
 import { READ_MEMORY, Reader } from './application/reader.ts'
 import { Search } from './application/search.ts'
@@ -54,6 +58,8 @@ export interface Overrides {
   classifier?: IntentClassifier
   phones?: PhoneNumbers
   clock?: Clock
+  /** Null: a server that can't warn phones. */
+  push?: PushSender | null
   /** Null: a server without photo storage. */
   photoStorage?: PhotoStorage | null
 }
@@ -64,6 +70,7 @@ export interface Application {
   flags: Flags
   cleaner: PhotoCleaner
   jobs: Jobs
+  notifier: Notifier
   close(): Promise<void>
 }
 
@@ -83,7 +90,10 @@ export async function compose(
   const indexer = new Indexer(repository, embeddings, logger, clock)
   const photoStorage = overrides.photoStorage === undefined ? choosePhotoStorage(config) : overrides.photoStorage
   // Without somewhere to keep them, nobody can add photos.
-  const fixed = photoStorage ? config.flags : { ...config.flags, photos: false, documents: false }
+  const push = overrides.push === undefined ? choosePush(config) : overrides.push
+  const fixed = {
+    ...config.flags, ...(!photoStorage && { photos: false, documents: false }), ...(!push && { serverNotifications: false }),
+  }
   const flags = new Flags(new PrismaFlags(db), logger, clock, fixed)
   const intents = new Intents(overrides.classifier ?? new RuleClassifier(), logger)
   const photoRepository = new PrismaPhotos(db, clock)
@@ -109,11 +119,16 @@ export async function compose(
   jobs.on(READ_FILE, fileReader.read)
   const limits = { bytes: config.DOCUMENT_MAX_MB * 1024 * 1024, pages: config.DOCUMENT_MAX_PAGES, seconds: config.DOCUMENT_MAX_SECONDS }
   const facts = new Facts(factRepository, memories)
+  const notifications = new PrismaNotifications(db)
+  const notifier = new Notifier(notifications, repository, push, flags, jobs, logger, clock)
+  jobs.on(SEND, notifier.send)
+  jobs.on(CHECK, notifier.check)
   const auth = new Auth(new PrismaIdentity(db), email, config.CODE_SECRET, flags, logger, clock)
 
   const server = await createServer(
     {
       auth,
+      devices: new Devices(notifications, clock),
       facts,
       loans: new Loans(new PrismaLoans(db, clock)),
       identity: auth,
@@ -145,9 +160,11 @@ export async function compose(
     flags,
     cleaner,
     jobs,
+    notifier,
     async close() {
       await server.close()
       await indexer.stop()
+      await notifier.stop()
       await cleaner.stop()
       await jobs.stop()
       await db.$disconnect()
@@ -163,6 +180,8 @@ function chooseAi(c: Config): AiProvider | null {
     ? new OpenAi(c.AI_PROVIDER_API_URL, c.AI_PROVIDER_API_KEY, c.AI_PROVIDER_DEFAULT_MODEL, price)
     : null
 }
+
+const choosePush = (c: Config): PushSender | null => (c.PUSH === 'expo' ? new ExpoPush(c.EXPO_ACCESS_TOKEN) : null)
 
 const chooseTranscriber = (c: Config): Transcriber | null =>
   c.AI_PROVIDER_API_KEY

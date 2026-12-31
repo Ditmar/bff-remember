@@ -111,6 +111,17 @@ With the `documents` flag on, a memory can have PDF and audio, in the same priva
 
 A blurry photo is `illegible`: it is asked for again, never guessed. What was read goes with the file, except what a person confirmed. Limits: `DOCUMENT_MAX_MB`, `DOCUMENT_MAX_PAGES`, `DOCUMENT_MAX_SECONDS`.
 
+### Warning the phones
+
+A phone schedules the reminders of what is only its owner's, also without a connection. The server only warns of what is in shared spaces, so nobody is warned twice. It needs `PUSH=expo` and the `serverNotifications` flag, that is off by default.
+
+- `PUT /v1/devices/current` registers the phone of the session: `token`, `platform`, `timeZone`, `language` and `showsContent`. `DELETE` forgets it, and so does the end of the session.
+- In a household, whoever can see the memory is warned. In an organization, its author and the people it was shared with.
+- Without a time, at nine in the morning of each person. More than two hours late, it isn't sent.
+- A locked phone shows none of the words, unless its owner asks for them (`showsContent`).
+- Whether it still has to be sent is checked right before: something done, deleted or no longer shared warns nobody.
+- Expo may get the same one twice if its answer is lost. `collapseId` and `tag` make the phone show only one.
+
 ### Changing the search model
 
 Each vector has the name of its model, and only those of the model in use are compared. So, to change it: measure the new one with `evaluation/search` and set its `VOYAGE_MIN_SIMILARITY`; then change `VOYAGE_MODEL` and restart. Everything is indexed again by itself; meanwhile, what is not ready is found by its words. Going back is the same, and indexes everything again. A model with a size other than 1024 needs a migration of the column first.

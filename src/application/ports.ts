@@ -383,6 +383,54 @@ export interface PhotoStorage {
   url(key: string, now: Date): Promise<string>
 }
 
+export interface Device {
+  /** The one that the push service gave to the app in that phone. */
+  token: string
+  platform: 'ios' | 'android'
+  timeZone: string
+  language: 'es' | 'en'
+  /** The person wants to read the memory without opening the phone. Then its words go through the push service. */
+  showsContent: boolean
+}
+
+export interface DeviceRepository {
+  /** One for each session. A phone that was of another session is only of this one. */
+  save(userId: string, sessionId: string, device: Device, now: Date): Promise<void>
+  remove(sessionId: string): Promise<void>
+}
+
+export interface NotificationRepository {
+  /** What is to be done around now in shared spaces, for each person who can see it, has to know and has a phone. */
+  due(now: Date): Promise<{ memoryId: string; userId: string; dueAt: Date; hasTime: boolean; timeZone: string }[]>
+  /** Those that were already there are left out. Each new one has its job. Returns how many are new. */
+  add(notifications: { userId: string; memoryId: string; kind: string; key: string }[], jobKind: string, now: Date): Promise<number>
+  find(id: string): Promise<{ userId: string; memoryId: string; kind: string; createdAt: Date } | null>
+  /** Those with a session, that did not get it yet. */
+  phones(userId: string, notificationId: string, now: Date): Promise<Pick<Device, 'token' | 'language' | 'showsContent'>[]>
+  sent(notificationId: string, deliveries: { token: string; ticket: string }[], checkKind: string, checkAt: Date): Promise<void>
+  tickets(notificationId: string): Promise<{ token: string; ticket: string }[]>
+  forgetPhones(tokens: string[]): Promise<void>
+}
+
+export interface PushMessage {
+  token: string
+  /** The same one twice is seen once. */
+  id: string
+  title: string
+  body: string
+  data: Record<string, string>
+}
+
+/** `gone`: the app is not in that phone any more. `later`: it can be tried again. `refused`: it can't. */
+export type PushResult = { ticket: string; problem?: undefined } | { ticket?: undefined; problem: 'gone' | 'later' | 'refused' }
+
+export interface PushSender {
+  /** One result for each, in order. It does not fail. */
+  send(messages: PushMessage[]): Promise<PushResult[]>
+  /** Of those tickets, the ones of phones without the app. */
+  gone(tickets: string[]): Promise<string[]>
+}
+
 export interface FlagRepository {
   /** Only the flags that are not in their default value. */
   changed(): Promise<ReadonlyMap<string, boolean>>

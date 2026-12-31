@@ -252,10 +252,10 @@ test('a personal memory says nothing of sharing, as before', async () => {
 
 test('no query of memories forgets who asks', () => {
   /** They work for nobody in particular, or only read what another one already allowed. */
-  const exempt = ['claim', 'complete', 'retryLater', 'find', 'replaceRead', 'toDomain', 'constructor']
+  const exempt = ['claim', 'complete', 'retryLater', 'find', 'replaceRead', 'toDomain', 'constructor', 'prisma-notifications.ts:add']
   const folder = new URL('../src/adapters/persistence/', import.meta.url)
   const touches = /\b(?:FROM|UPDATE|INTO|JOIN|USING)\s+(?:memories|photos|documents|checklist_items|memory_shares|memory_facts)\b|\.(?:memory|photo|document|checklistItem|memoryShare|memoryFact)\.\w+\(/
-  const asks = /\b(?:visibleTo|isVisible|allows|canSaveIn)\(/
+  const asks = /\b(?:visibleTo|isVisible|allows|canSaveIn|seenByMember)\(/
   const checked: string[] = []
   for (const file of readdirSync(folder)) {
     const source = readFileSync(new URL(file, folder), 'utf8')
@@ -263,7 +263,7 @@ test('no query of memories forgets who asks', () => {
     const methods = source.split(/^(?= {2}(?:private |async )*\w+\()/m).slice(1)
     for (const body of methods) {
       const name = /\w+(?=\()/.exec(body)![0]
-      if (!touches.test(body) || exempt.includes(name)) continue
+      if (!touches.test(body) || exempt.includes(name) || exempt.includes(`${file}:${name}`)) continue
       checked.push(name)
       // `listByDate` gets the condition already made.
       expect(asks.test(body) || name === 'listByDate', `${file}: ${name} does not ask who can see it`).toBe(true)

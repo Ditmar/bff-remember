@@ -29,7 +29,7 @@ export function memoryStorage() {
   return storage
 }
 
-export type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE'
+export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** The whole API with a real database and an in-memory mailbox. */
 export async function startApi(

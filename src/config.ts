@@ -34,6 +34,8 @@ const schema = z
     AI_TRANSCRIPTION_MODEL: z.string().default('gpt-transcribe'),
     // USD per minute. https://developers.openai.com/api/docs/models/gpt-transcribe, read on 2026-12-30.
     AI_TRANSCRIPTION_PRICE: z.coerce.number().positive().default(0.0045),
+    PUSH: z.enum(['none', 'expo']).default('none'),
+    EXPO_ACCESS_TOKEN: optional,
     // Of a PDF or an audio.
     DOCUMENT_MAX_MB: z.coerce.number().int().min(1).max(25).default(10),
     DOCUMENT_MAX_PAGES: z.coerce.number().int().min(1).default(30),

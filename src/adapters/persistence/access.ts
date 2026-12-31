@@ -41,6 +41,15 @@ export const isVisible = (userId: string, now: Date): Prisma.Sql => Prisma.sql`(
   )
 )`
 
+/** The same for each member, in a query with `memberships` called `ms` joined by their space. */
+export const seenByMember = (now: Date): Prisma.Sql => Prisma.sql`(
+  m.user_id = ms.user_id
+  OR (m.shared_until IS NULL OR m.shared_until > ${now}::timestamptz) AND (
+    m.visibility = 'space'
+    OR m.visibility = 'selected' AND EXISTS (SELECT 1 FROM memory_shares sh WHERE sh.memory_id = m.id AND sh.user_id = ms.user_id)
+  )
+)`
+
 /** Those that the person can see and also change, for the memories called `m`. */
 export function allows(action: Action, userId: string, now: Date): Prisma.Sql {
   const cases = sharedKinds.flatMap((kind) =>
