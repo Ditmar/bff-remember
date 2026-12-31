@@ -40,6 +40,10 @@ const schema = z
     AGENT_MAX_TOOL_CALLS: z.coerce.number().int().min(1).max(50).default(14),
     AGENT_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(300).default(60),
     AGENT_TASK_BUDGET_USD: z.coerce.number().min(0).default(0.02),
+    // What goes with each new message, and how long a conversation is kept.
+    CHAT_CONTEXT_MESSAGES: z.coerce.number().int().min(0).max(30).default(8),
+    CHAT_CONTEXT_MINUTES: z.coerce.number().int().min(1).max(1_440).default(60),
+    CHAT_RETENTION_DAYS: z.coerce.number().int().min(1).max(3_650).default(90),
     PUSH: z.enum(['none', 'expo']).default('none'),
     EXPO_ACCESS_TOKEN: optional,
     // Of a PDF or an audio.

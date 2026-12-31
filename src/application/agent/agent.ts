@@ -28,6 +28,8 @@ export interface Task {
   weekday: string
   /** What was said before, the oldest first. */
   history: { from: 'person' | 'assistant'; text: string }[]
+  /** What it was about: memories as they are now, and not as they were told. */
+  about: ({ memoryId: string; text: string } & Record<string, unknown>)[]
 }
 
 /** Something that a tool wrote, or left waiting for the person. */
@@ -73,7 +75,7 @@ export class Agent {
   ) {}
 
   async run(task: Task): Promise<Outcome> {
-    const outcome: Outcome = { answer: null, stopped: null, written: [], seen: new Map(), steps: 0, toolCalls: [], cost: 0 }
+    const outcome: Outcome = { answer: null, stopped: null, written: [], seen: new Map(task.about.map(({ memoryId, text }) => [memoryId, text])), steps: 0, toolCalls: [], cost: 0 }
     try {
       const end = await this.work(task, outcome)
       if (typeof end === 'string') outcome.stopped = end
@@ -92,7 +94,7 @@ export class Agent {
     const writers = new Set(this.toolbox.descriptions.filter(({ access }) => access === 'write').map(({ name }) => name))
     const messages: AiMessage[] = [
       ...task.history.map(({ from, text }): AiMessage => (from === 'person' ? { role: 'user', text } : { role: 'assistant', text, calls: [] })),
-      { role: 'user', text: `${JSON.stringify({ now: task.now, weekday: task.weekday, language: task.language })}\n${task.text}` },
+      { role: 'user', text: `${compact({ now: task.now, weekday: task.weekday, language: task.language, about: task.about })}\n${task.text}` },
     ]
     const end = performance.now() + this.limits.timeoutMs
     const asked = new Map<string, number>()
@@ -188,7 +190,7 @@ export class Agent {
     const isDone = written.some(({ status }) => status === 'done')
     if (!isDone && claimsToHaveWritten(answer.text, language)) return 'No tool answered that it was done, so nothing is saved or scheduled yet. Do it with a tool, or answer without saying that it was.'
     if (answer.kind === 'done' && !written.length) return 'Nothing was written. Do it with a tool, or answer with another kind.'
-    if (answer.kind === 'answer' && !toolCalls.length && asksSomething(asked)) return 'You have not looked for it. Use the tools, and answer only with what they give you.'
+    if (answer.kind === 'answer' && !toolCalls.length && !seen.size && asksSomething(asked)) return 'You have not looked for it. Use the tools, and answer only with what they give you.'
     if (answer.kind === 'answer' && !answer.sources.some((id) => seen.has(id)) && seen.size) return 'Say in `sources` the memoryId of the memories that it comes from. If none of them answers, the kind is not_found.'
     return { ...answer, kind: kindOf(answer), sources: [...new Set(answer.sources)].filter((id) => seen.has(id)) }
   }
@@ -197,7 +199,7 @@ export class Agent {
   private finalAnswer(text: string, { language, text: asked }: Task, { written, seen, toolCalls }: Outcome): Answer | Stop {
     const answer = read(text)
     if (!answer) return 'answer'
-    if (answer.kind === 'answer' && !toolCalls.length && asksSomething(asked)) return { text: words[language].nothingFound, kind: 'not_found', sources: [] }
+    if (answer.kind === 'answer' && !toolCalls.length && !seen.size && asksSomething(asked)) return { text: words[language].nothingFound, kind: 'not_found', sources: [] }
     const isDone = written.some(({ status }) => status === 'done')
     const lies = !isDone && (claimsToHaveWritten(answer.text, language) || (answer.kind === 'done' && !written.length))
     return {

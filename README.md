@@ -305,6 +305,8 @@ It can't say that something was saved unless a tool did it: `written` has what r
 
 One message can't make more than three changes, and a question isn't answered without having looked. `npx tsx evaluation/agent/run.ts` compares the rules, the AI and both with 200 invented cases; `--spend` lets it call the real AI (about 0.02 USD each time, 5 USD in all). Tune only with the `tuning` half: `--set final` shows only totals.
 
+`Conversations` (`src/application/conversations.ts`) keeps what is said, apart for each person, space and channel. With a new message go the latest ones (`CHAT_CONTEXT_MESSAGES`, `CHAT_CONTEXT_MINUTES`) and the memories that they were about, read again: there is no summary. What was said of a memory that is deleted, or that they can't see any more, is erased or hidden, and never goes to the AI. All is deleted after `CHAT_RETENTION_DAYS`. `npx tsx evaluation/agent/talk.ts --spend` holds a few conversations with the real AI.
+
 **To add an AI**, write an `AiProvider` in `src/adapters/ai`, choose it in `chooseAi` (`src/composition.ts`), add its price, and add it to `dialects` in `tests/ai-adapters.test.ts`: all of them pass the same tests. OpenAI and Claude are there.
 
 ## Search

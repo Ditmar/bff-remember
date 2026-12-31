@@ -1,3 +1,4 @@
+import type { Channel, ChatMessage, ChatReference } from '../domain/conversation.ts'
 import type { Action as AskedAction } from '../domain/action.ts'
 import type { AudioType, Document, DocumentType, Page as FilePage, Reading, ReadingProblem } from '../domain/document.ts'
 import type { Company, CompanySettings, Department, Employee, PermissionTable } from '../domain/company.ts'
@@ -417,6 +418,40 @@ export interface ActionRepository {
   finish(id: string, end: { status: 'done'; memoryId: string } | { status: 'failed'; error: string } | { status: 'cancelled' }, now: Date): Promise<void>
   /** The same for one that nobody finished. False if it is being done. */
   close(id: string, now: Date): Promise<boolean>
+}
+
+/** How a message was answered. Ids and codes: never words. */
+export interface ReplyDetails {
+  kind: string
+  route: string
+  stopped: string | null
+  sources: string[]
+  written: { tool: string; actionId: string; status: 'done' | 'needs_confirmation'; memoryId: string | null }[]
+}
+
+export type StoredMessage = ChatMessage & { reply: ReplyDetails | null; references: ChatReference[] }
+
+export interface ConversationRepository {
+  /** The one of that person in that space and channel. */
+  open(place: Place, channel: Channel, now: Date): Promise<string>
+  find(place: Place, channel: Channel): Promise<string | null>
+  /**
+   * Writes the message of a person, or takes it again if nobody ended answering it.
+   * `taken`: that id is of another message. The job is written with it.
+   */
+  claim(conversationId: string, message: Pick<ChatMessage, 'id' | 'text' | 'at'>, claimedUntil: Date, forget: NewJob): Promise<'claimed' | 'busy' | 'answered' | 'taken'>
+  /** Someone can try to answer it again. */
+  release(messageId: string): Promise<void>
+  /** The latest before `before`, the oldest first. */
+  latest(conversationId: string, limit: number, before?: Date): Promise<StoredMessage[]>
+  replyTo(messageId: string): Promise<StoredMessage | null>
+  /** With what the message of the person tells, if something was saved from it. False if it is no longer there. */
+  answer(messageId: string, reply: Pick<StoredMessage, 'id' | 'text' | 'at' | 'reply' | 'references'>, told: ChatReference[]): Promise<boolean>
+  /** Of those memories, the ones that the person can see there, as they are now. */
+  look(place: Place, memoryIds: string[]): Promise<Map<string, { version: Date; text: string }>>
+  /** What is older than that. */
+  forget(conversationId: string, before: Date): Promise<void>
+  clear(place: Place, channel: Channel): Promise<void>
 }
 
 export interface FileMatch {

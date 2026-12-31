@@ -59,6 +59,8 @@ import { Spaces } from './application/spaces.ts'
 import { Things } from './application/things.ts'
 import { Agent } from './application/agent/agent.ts'
 import { Assistant } from './application/agent/assistant.ts'
+import { Conversations, FORGET_CHAT } from './application/conversations.ts'
+import { PrismaConversations } from './adapters/persistence/prisma-conversations.ts'
 import { writeTools } from './application/tools/write-tools.ts'
 import { Actions, CLOSE_ACTION } from './application/actions.ts'
 import { PrismaActions } from './adapters/persistence/prisma-actions.ts'
@@ -86,6 +88,7 @@ export interface Application {
   server: FastifyInstance
   toolbox: Toolbox
   assistant: Assistant
+  conversations: Conversations
   /** For the evaluations. */
   memories: Memories
   spaces: Spaces
@@ -171,6 +174,10 @@ export async function compose(
     steps: config.AGENT_MAX_STEPS, toolCalls: config.AGENT_MAX_TOOL_CALLS, timeoutMs: config.AGENT_TIMEOUT_SECONDS * 1_000, budget: config.AGENT_TASK_BUDGET_USD,
   }, logger)
   const assistant = new Assistant(toolbox, agent, flags, clock)
+  const conversations = new Conversations(new PrismaConversations(db, clock), assistant, spaces, memories, members, flags, {
+    context: { messages: config.CHAT_CONTEXT_MESSAGES, minutes: config.CHAT_CONTEXT_MINUTES }, retentionDays: config.CHAT_RETENTION_DAYS, claimMs: (config.AGENT_TIMEOUT_SECONDS + 30) * 1_000,
+  }, logger, clock)
+  jobs.on(FORGET_CHAT, conversations.forget)
 
   const server = await createServer(
     {
@@ -210,6 +217,7 @@ export async function compose(
     server,
     toolbox,
     assistant,
+    conversations,
     memories,
     spaces,
     indexer,

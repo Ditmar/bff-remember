@@ -20,6 +20,8 @@ export interface Message {
   /** The date that the phone read in the text. */
   mentioned?: MentionedDate | null | undefined
   history?: Task['history']
+  /** The memories that they were talking about, as they are now. */
+  about?: Task['about']
 }
 
 export interface Reply {
@@ -28,6 +30,8 @@ export interface Reply {
   kind: 'answer' | 'not_found' | 'question' | 'done' | 'confirm' | 'refused' | 'unavailable'
   /** What it comes from. */
   sources: { memoryId: string; text: string }[]
+  /** Everything that was looked at to answer. */
+  seen: string[]
   /** What was really written or proposed, whatever the text says. */
   written: Written[]
   route: 'direct' | 'agent' | 'fallback'
@@ -46,7 +50,7 @@ interface Found {
   task: { dueAt: string | null; hasTime: boolean } | null
 }
 
-const nothing = { sources: [], written: [], route: 'direct' as const, stopped: null, steps: 0, toolCalls: [], cost: 0 }
+const nothing = { sources: [], seen: [], written: [], route: 'direct' as const, stopped: null, steps: 0, toolCalls: [], cost: 0 }
 
 /** Answers the messages of a person. What the rules understand is done with the tools and costs nothing; for the rest there is an AI. */
 export class Assistant {
@@ -59,7 +63,7 @@ export class Assistant {
 
   async answer(message: Message, mode: Mode = 'hybrid'): Promise<Reply> {
     if (!(await this.flags.isOn('agent'))) throw new AppError('feature_off', 'This is not available right now.')
-    const { text, language, mentioned = null, history = [] } = message
+    const { text, language, mentioned = null, history = [], about = [] } = message
     const route = routeOf(text, language, { mentioned, isReply: history.at(-1)?.from === 'assistant' && history.at(-1)!.text.trim().endsWith('?'), isFirst: !history.length })
     if (mode !== 'agent') {
       const reply = await this.direct(message, route, mode === 'direct')
@@ -70,13 +74,13 @@ export class Assistant {
 
     const now = this.clock()
     const local = localTime(now, message.timeZone)
-    const outcome = await this.agent.run({ id: message.id, principal: message.principal, text, language, now: local, weekday: weekdayOf(local.slice(0, 10)), history })
+    const outcome = await this.agent.run({ id: message.id, principal: message.principal, text, language, now: local, weekday: weekdayOf(local.slice(0, 10)), history, about })
     const { answer, stopped, written, seen, steps, toolCalls, cost } = outcome
     if (!answer) return this.fallback(message, outcome, stopped)
     const isWaiting = written.some(({ status }) => status === 'needs_confirmation')
     return {
       text: answer.text, kind: isWaiting ? 'confirm' : answer.kind, sources: answer.sources.map((memoryId) => ({ memoryId, text: seen.get(memoryId)! })),
-      written, route: 'agent', stopped: null, steps, toolCalls, cost,
+      seen: [...seen.keys()], written, route: 'agent', stopped: null, steps, toolCalls, cost,
     }
   }
 
@@ -131,7 +135,7 @@ export class Assistant {
     if (!tasks.length) return { ...nothing, text: say.nothingPending[period], kind: 'answer', toolCalls: ['get_pending_tasks'] }
     const lines = tasks.map((task) => `• ${task.text} (${whenOf(task, language, timeZone) ?? say.noDate})`)
     if (total > tasks.length) lines.push(say.more(total - tasks.length))
-    return { ...nothing, text: [say.pending[period], ...lines].join('\n'), kind: 'answer', sources: tasks.map(sourceOf), toolCalls: ['get_pending_tasks'] }
+    return { ...nothing, text: [say.pending[period], ...lines].join('\n'), kind: 'answer', sources: tasks.map(sourceOf), seen: tasks.map(({ memoryId }) => memoryId), toolCalls: ['get_pending_tasks'] }
   }
 
   private async search({ principal, text }: Message, limit = 4): Promise<Found[] | null> {
@@ -147,13 +151,13 @@ export class Assistant {
       const when = whenOf(one, language, timeZone)
       return `• ${one.text}${when ? ` (${when})` : ''}`
     })
-    return { ...nothing, text: [say.found, ...lines].join('\n'), kind: 'answer', sources: found.map(sourceOf), toolCalls }
+    return { ...nothing, text: [say.found, ...lines].join('\n'), kind: 'answer', sources: found.map(sourceOf), seen: found.map(({ memoryId }) => memoryId), toolCalls }
   }
 
   /** Without the AI: what was written if there is something, and what can be found if it is a question. It never writes. */
   private async fallback(message: Message, outcome: Outcome | null, stopped: Stop | 'no_ai' | null): Promise<Reply> {
     const say = words[message.language]
-    const so = { route: 'fallback' as const, stopped, steps: outcome?.steps ?? 0, cost: outcome?.cost ?? 0 }
+    const so = { seen: [...(outcome?.seen.keys() ?? [])], route: 'fallback' as const, stopped, steps: outcome?.steps ?? 0, cost: outcome?.cost ?? 0 }
     const { written = [], seen } = outcome ?? {}
     if (written.length) {
       const sources = written.flatMap(({ memoryId }) => (memoryId ? [{ memoryId, text: seen!.get(memoryId) ?? '' }] : []))
@@ -164,7 +168,7 @@ export class Assistant {
     const found = /[?¿]/.test(message.text) ? await this.search(message) : null
     const toolCalls = [...(outcome?.toolCalls ?? []), ...(found ? ['search_memories'] : [])]
     return found?.length
-      ? { ...this.show(message, found), ...so, toolCalls }
+      ? { ...this.show(message, found), ...so, seen: [...so.seen, ...found.map(({ memoryId }) => memoryId)], toolCalls }
       : { ...so, text: say.unavailable, kind: 'unavailable', sources: [], written: [], toolCalls }
   }
 }

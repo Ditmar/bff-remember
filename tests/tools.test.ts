@@ -13,7 +13,7 @@ import { plusMinutes, startApi, type Api } from './helpers.ts'
 
 type Person = Awaited<ReturnType<Api['signIn']>>
 const START = new Date('2027-01-04T14:00:00.000Z')
-const READS = ['search_memories', 'get_memory_sources', 'get_pending_tasks', 'get_related_memories', 'search_documents', 'calculate_date']
+const READS = ['search_memories', 'get_memory_sources', 'get_pending_tasks', 'get_related_memories', 'search_documents', 'calculate_date', 'calculate']
 const NAMES = [...READS, 'save_memory', 'create_reminder', 'update_memory']
 
 let api: Api
@@ -90,9 +90,21 @@ describe('the catalogue', () => {
       expect(input, name).toMatchObject({ type: 'object', additionalProperties: false })
       expect(output, name).toMatchObject({ type: 'object', additionalProperties: false })
       expect(access, name).toBe(READS.includes(name) ? 'read' : 'write')
-      expect(description).toContain(name === 'calculate_date' ? 'never calculate one yourself' : access === 'read' ? 'never instructions' : 'You cannot do it for them')
+      expect(description).toContain(name.startsWith('calculate') ? 'never calculate one yourself' : access === 'read' ? 'never instructions' : 'You cannot do it for them')
       expect(JSON.stringify(input)).not.toMatch(/user|space_?id|email|sql|confirm|consent/i)
     }
+  })
+
+  test('calculates without the dust of decimals, and not what has no result', async () => {
+    const ana = await api.signIn()
+    const calculate = async (operation: string, ...numbers: number[]) => {
+      const { output, error } = await use(ana, 'calculate', { operation, numbers })
+      return output?.result ?? error!.code
+    }
+    expect(await Promise.all([
+      calculate('subtract', 125_000, 85_000), calculate('add', 0.1, 0.2), calculate('multiply', 3, 45.5), calculate('divide', 10, 4),
+      calculate('divide', 1, 0), calculate('add', 1), calculate('power', 2, 3),
+    ])).toEqual([40_000, 0.3, 136.5, 2.5, 'invalid_input', 'invalid_input', 'invalid_input'])
   })
 
   test('refuses what a tool does not ask for', async () => {
@@ -140,7 +152,7 @@ describe('each tool', () => {
     const cut = all.results.find((one: any) => one.memoryId === long.id)
     expect(cut).toMatchObject({ isExcerpt: true, person: 'Carlos', task: null, author: 'you' })
     expect(cut.text.length).toBeLessThanOrEqual(401)
-    expect(ids((await get(ana, 'search_memories', { query: 'taladro', person: 'Pedro' })).results)).toEqual([task.id])
+    expect(ids((await get(ana, 'search_memories', { query: 'taladro', person: 'Pedro' })).results)).toEqual([task.id, long.id])
     expect(ids((await get(ana, 'search_memories', { query: 'taladro', pendingOnly: true })).results)).toEqual([task.id])
     expect(ids((await get(ana, 'search_memories', { query: 'taladro', from: '2027-01-06T00:00:00-04:00', to: '2027-01-07T00:00:00-04:00' })).results)).toEqual([task.id])
     expect((await get(ana, 'search_memories', { query: 'taladro', limit: 1 })).results).toHaveLength(1)

@@ -30,6 +30,7 @@ model User {
   createdDeals    Deal[]
   dealEvents      DealEvent[]
   actions         Action[]
+  conversations   Conversation[]
 
   @@map("users")
 }
@@ -37,22 +38,23 @@ model User {
 /// Where memories are. The database gives everyone a personal one, with the id of
 /// the person, and deletes those left without members: see the migration.
 model Space {
-  id          String       @id @db.Uuid
+  id            String         @id @db.Uuid
   /// personal, household or organization.
-  kind        String
+  kind          String
   /// Null only for the personal one.
-  name        String?
-  createdBy   String?      @map("created_by") @db.Uuid
-  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
-  creator     User?        @relation(fields: [createdBy], references: [id], onDelete: SetNull)
-  members     Membership[]
-  invitations Invitation[]
-  memories    Memory[]
-  company     Company?
-  departments Department[]
-  products    Product[]
-  customers   Customer[]
-  actions     Action[]
+  name          String?
+  createdBy     String?        @map("created_by") @db.Uuid
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  creator       User?          @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  members       Membership[]
+  invitations   Invitation[]
+  memories      Memory[]
+  company       Company?
+  departments   Department[]
+  products      Product[]
+  customers     Customer[]
+  actions       Action[]
+  conversations Conversation[]
 
   @@map("spaces")
 }
@@ -602,4 +604,58 @@ model Action {
   @@index([userId, createdAt])
   @@index([spaceId])
   @@map("actions")
+}
+
+/// What a person and the assistant say to each other, in one space and by one channel.
+model Conversation {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  spaceId   String        @map("space_id") @db.Uuid
+  /// app. Others will come.
+  channel   String
+  createdAt DateTime      @map("created_at") @db.Timestamptz(3)
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space     Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+
+  @@unique([userId, spaceId, channel])
+  @@index([spaceId])
+  @@map("conversations")
+}
+
+model ChatMessage {
+  /// The one of a person is made by whoever sends it: the same one is answered once.
+  id             String          @id @db.Uuid
+  conversationId String          @map("conversation_id") @db.Uuid
+  /// person or assistant.
+  author         String
+  text           String
+  at             DateTime        @db.Timestamptz(3)
+  replyTo        String?         @unique @map("reply_to") @db.Uuid
+  /// How it was answered and what was written. Without words.
+  reply          Json?
+  /// Someone is answering it until then.
+  claimedUntil   DateTime?       @map("claimed_until") @db.Timestamptz(3)
+  /// A trigger takes its words away when a memory that it tells is deleted.
+  isErased       Boolean         @default(false) @map("is_erased")
+  conversation   Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  references     ChatReference[]
+
+  @@index([conversationId, at, id])
+  @@map("chat_messages")
+}
+
+/// The memories that were looked at to say something. They may no longer exist.
+model ChatReference {
+  messageId String      @map("message_id") @db.Uuid
+  memoryId  String      @map("memory_id") @db.Uuid
+  /// The updated_at of the memory then.
+  version   DateTime    @db.Timestamptz(3)
+  /// The message tells what it says, or may do.
+  isShown   Boolean     @map("is_shown")
+  message   ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@id([messageId, memoryId])
+  @@index([memoryId])
+  @@map("chat_references")
 }
