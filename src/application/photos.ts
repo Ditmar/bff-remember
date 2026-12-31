@@ -20,8 +20,8 @@ export class Photos {
 
   /** With the same `id`, trying again gives back the photo already saved. */
   async add(userId: string, memoryId: string, id: string, bytes: Uint8Array): Promise<{ photo: Photo; isNew: boolean }> {
-    const existing = await this.repository.find(id)
-    if (existing) return sameOne(existing, userId, memoryId)
+    const existing = await this.repository.find(userId, id)
+    if (existing) return sameOne(existing, memoryId)
 
     if (!this.storage || !(await this.flags.isOn('photos'))) {
       throw new AppError('feature_off', 'Photos are not available right now.')
@@ -48,8 +48,8 @@ export class Photos {
     await this.deletions.queue(photo.key)
     this.notifyCleaner()
     if (result === 'taken') {
-      const winner = await this.repository.find(id)
-      if (winner) return sameOne(winner, userId, memoryId)
+      const winner = await this.repository.find(userId, id)
+      if (winner) return sameOne(winner, memoryId)
     }
     throw result === 'full' ? tooMany() : notFound()
   }
@@ -66,8 +66,8 @@ export class Photos {
     this.storage ? this.storage.url(photo.key, this.clock()) : null
 }
 
-function sameOne({ photo, userId: owner }: { photo: Photo; userId: string }, userId: string, memoryId: string) {
-  if (owner !== userId || photo.memoryId !== memoryId) {
+function sameOne({ photo, isTheirs }: { photo: Photo; isTheirs: boolean }, memoryId: string) {
+  if (!isTheirs || photo.memoryId !== memoryId) {
     throw new AppError('conflict', 'That identifier is already in use.')
   }
   return { photo, isNew: false }

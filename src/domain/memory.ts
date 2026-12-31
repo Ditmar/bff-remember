@@ -29,7 +29,9 @@ export const MAX_CHECKLIST_ITEM_LENGTH = 120
 
 export interface Memory {
   id: string
+  /** Who wrote it. */
   userId: string
+  spaceId: string
   /** The person's own words. Never rewritten. */
   text: string
   person: string | null
@@ -64,11 +66,17 @@ export interface MemoryInput {
 
 export type MemoryChanges = { [K in keyof MemoryInput]?: MemoryInput[K] | undefined }
 
-export function createMemory(id: string, userId: string, input: MemoryInput, now: Date): Memory {
+export function createMemory(
+  id: string,
+  { userId, spaceId }: { userId: string; spaceId: string },
+  input: MemoryInput,
+  now: Date,
+): Memory {
   if (input.task?.dueAt) requireFutureDate(input.task.dueAt, now)
   return {
     id,
     userId,
+    spaceId,
     text: input.text,
     person: input.person ?? null,
     place: input.place ?? null,

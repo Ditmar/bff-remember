@@ -4,7 +4,7 @@ import { readConfig } from '../src/config.ts'
 import { highlight } from '../src/domain/highlight.ts'
 import { createMemory } from '../src/domain/memory.ts'
 
-const create = (text: string, details = {}) => createMemory('1', 'u', { text, ...details }, new Date())
+const create = (text: string, details = {}) => createMemory('1', { userId: 'u', spaceId: 'u' }, { text, ...details }, new Date())
 const highlighted = (query: string, text: string, details = {}) =>
   highlight(query, create(text, details)).map((r) => text.slice(r.start, r.end))
 

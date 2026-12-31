@@ -17,8 +17,60 @@ model User {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   sessions        Session[]
   memories        Memory[]
+  memberships     Membership[]
+  createdSpaces   Space[]
+  sentInvitations Invitation[]
 
   @@map("users")
+}
+
+/// Where memories are. The database gives everyone a personal one, with the id of
+/// the person, and deletes those left without members: see the migration.
+model Space {
+  id          String       @id @db.Uuid
+  /// personal, household or organization.
+  kind        String
+  /// Null only for the personal one.
+  name        String?
+  createdBy   String?      @map("created_by") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  creator     User?        @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  members     Membership[]
+  invitations Invitation[]
+  memories    Memory[]
+
+  @@map("spaces")
+}
+
+model Membership {
+  spaceId   String   @map("space_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  /// See Role in src/domain/space.ts.
+  role      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([spaceId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+/// It is deleted when it is accepted or declined.
+model Invitation {
+  id        String   @id @db.Uuid
+  spaceId   String   @map("space_id") @db.Uuid
+  email     String
+  role      String
+  invitedBy String?  @map("invited_by") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  space     Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  inviter   User?    @relation(fields: [invitedBy], references: [id], onDelete: SetNull)
+
+  @@unique([spaceId, email])
+  @@index([email])
+  @@map("invitations")
 }
 
 /// Only the flags changed from their default, which is in src/domain/flags.ts.
@@ -63,7 +115,10 @@ model Session {
 
 model Memory {
   id               String    @id @db.Uuid
+  /// Who wrote it.
   userId           String    @map("user_id") @db.Uuid
+  /// Without one, the database uses the personal space of who wrote it.
+  spaceId          String    @map("space_id") @db.Uuid
   text             String
   person           String?
   place            String?
@@ -89,10 +144,12 @@ model Memory {
   indexAttempts  Int                          @default(0) @map("index_attempts")
   nextIndexAt    DateTime                     @map("next_index_at") @db.Timestamptz(3)
   user           User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space          Space                        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   photos         Photo[]
   checklist      ChecklistItem[]
 
   @@index([userId, createdAt, id])
+  @@index([spaceId, createdAt, id])
   @@index([embeddingModel, nextIndexAt])
   @@map("memories")
 }

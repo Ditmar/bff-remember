@@ -2,6 +2,7 @@ import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
 import type { Memory } from '../domain/memory.ts'
 import type { Photo } from '../domain/photo.ts'
+import type { Space } from '../domain/space.ts'
 
 /*
  * Ports: what the application needs from the outside. Switching database,
@@ -30,23 +31,40 @@ export interface MemoryFilter {
   item?: string | undefined
 }
 
+/** Someone in one of their spaces. */
+export interface Place {
+  userId: string
+  spaceId: string
+}
+
+export interface SpaceRepository {
+  /** The personal one first. */
+  list(userId: string): Promise<Space[]>
+  /** Null if the person is not in it. */
+  find(userId: string, spaceId: string): Promise<Space | null>
+}
+
+/**
+ * Every method takes who asks, and checks in the same query that they are in the
+ * space of the memory: having been in it a moment ago is not enough.
+ */
 export interface MemoryRepository {
-  /** Returns false, without writing, if the id already exists. */
+  /** Returns false, without writing, if the id already exists or its author is not in the space. */
   create(memory: Memory): Promise<boolean>
   get(userId: string, id: string): Promise<Memory | null>
-  list(userId: string, filter: MemoryFilter): Promise<Page<Memory>>
+  list(place: Place, filter: MemoryFilter): Promise<Page<Memory>>
   /**
    * Saves only if nobody changed it since `readAt` (its `updatedAt` when read);
    * otherwise returns false. `content` invalidates the stored vector, and
    * `checklist` replaces the items.
    */
-  save(memory: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean>
+  save(userId: string, memory: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean>
   /** Atomic. Does nothing if the item isn't there or is already so; otherwise the memory counts as changed. */
   setItemCompleted(userId: string, id: string, itemId: string, completed: boolean, now: Date): Promise<void>
   delete(userId: string, id: string): Promise<boolean>
   /** Best match first. */
   searchByMeaning(
-    userId: string,
+    place: Place,
     query: { vector: number[]; model: string; minSimilarity: number; minShareOfBest: number; limit: number },
   ): Promise<Memory[]>
   /**
@@ -54,7 +72,7 @@ export interface MemoryRepository {
    * of the question: those that can't be found by meaning yet, or, when nothing
    * can, those that have the most words.
    */
-  searchByKeywords(userId: string, query: string, options: { also: 'notIndexed' | 'closest'; limit: number }): Promise<Memory[]>
+  searchByKeywords(place: Place, query: string, options: { also: 'notIndexed' | 'closest'; limit: number }): Promise<Memory[]>
 }
 
 export interface IndexJob {
@@ -161,8 +179,9 @@ export interface IdentityRepository {
 }
 
 export interface PhotoRepository {
-  find(id: string): Promise<{ photo: Photo; userId: string } | null>
-  /** How many photos the memory has, or null if it is not that person's. */
+  /** `isTheirs`: whether that person is in the space of its memory. */
+  find(userId: string, id: string): Promise<{ photo: Photo; isTheirs: boolean } | null>
+  /** How many photos the memory has, or null if that person is not in its space. */
   count(userId: string, memoryId: string): Promise<number | null>
   /** Safe with simultaneous requests: never goes over `max`. */
   add(userId: string, photo: Photo, max: number): Promise<'added' | 'taken' | 'full' | 'missing'>

@@ -7,7 +7,7 @@ import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
 import { identityOf, requireIdentity } from './identity.ts'
 import {
   errorOutput, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
-  suggestionsOutput, words,
+  spaceId, suggestionsOutput, words,
 } from './schemas.ts'
 import type { Services } from './server.ts'
 
@@ -17,7 +17,7 @@ const oneMemory = { 200: memoryOutput, '4xx': errorOutput }
 const itemParams = z.object({ id: z.uuid().toLowerCase(), itemId: z.uuid().toLowerCase() })
 const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
-export function memoryRoutes({ memories, search, identity, photos, suggester }: Services): FastifyPluginAsync {
+export function memoryRoutes({ memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
   const show = (memory: Memory) => present(memory, photos.urlOf)
   return async (root) => {
     requireIdentity(root, identity)
@@ -46,7 +46,8 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
         },
       },
       async (req) => {
-        const page = await memories.list(identityOf(req).id, req.query)
+        const { spaceId, ...filter } = req.query
+        const page = await memories.list(await spaces.enter(identityOf(req).id, spaceId), filter)
         return { ...page, items: await Promise.all(page.items.map(show)) }
       },
     )
@@ -62,8 +63,8 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
         },
       },
       async (req, res) => {
-        const { id, region, ...input } = req.body
-        const { memory, isNew } = await memories.create(identityOf(req).id, input, id)
+        const { id, region, spaceId, ...input } = req.body
+        const { memory, isNew } = await memories.create(await spaces.enter(identityOf(req).id, spaceId), input, id)
         const proposed = await suggester.propose(memory, input.text, region)
         // With another shape the answer would be a 500, and the memory is already saved.
         const checked = proposed && suggestionsOutput.safeParse(proposed)
@@ -148,6 +149,7 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
           ...base,
           summary: 'Find memories by asking. Returns the original words, never a generated answer',
           body: z.strictObject({
+            spaceId,
             query: words.min(1, 'Write what you want to find.').max(500),
             limit: z.number().int().min(1).max(50).default(10),
           }),
@@ -166,7 +168,7 @@ export function memoryRoutes({ memories, search, identity, photos, suggester }: 
         },
       },
       async (req) => {
-        const { mode, results } = await search.find(identityOf(req).id, req.body.query, req.body.limit)
+        const { mode, results } = await search.find(await spaces.enter(identityOf(req).id, req.body.spaceId), req.body.query, req.body.limit)
         const shown = await Promise.all(results.map(async (r) => ({ memory: await show(r.memory), highlights: r.highlights })))
         return { mode, results: shown }
       },

@@ -10,7 +10,7 @@ import {
   type MemoryChanges,
   type MemoryInput,
 } from '../domain/memory.ts'
-import type { Clock, MemoryFilter, MemoryRepository, Page } from './ports.ts'
+import type { Clock, MemoryFilter, MemoryRepository, Page, Place } from './ports.ts'
 
 export class Memories {
   constructor(
@@ -25,17 +25,17 @@ export class Memories {
    * duplicate the memory: the one already saved is returned.
    */
   async create(
-    userId: string,
+    place: Place,
     input: MemoryInput,
     id: string = randomUUID(),
   ): Promise<{ memory: Memory; isNew: boolean }> {
-    const existing = await this.repository.get(userId, id)
+    const existing = await this.savedBefore(place, id)
     if (existing) return { memory: existing, isNew: false }
 
-    const memory = createMemory(id, userId, input, this.clock())
+    const memory = createMemory(id, place, input, this.clock())
     if (!(await this.repository.create(memory))) {
-      const saved = await this.repository.get(userId, id)
-      if (!saved) throw new AppError('conflict', 'That identifier is already in use.')
+      const saved = await this.savedBefore(place, id)
+      if (!saved) throw alreadyInUse()
       return { memory: saved, isNew: false }
     }
     this.notifyIndexer()
@@ -48,8 +48,8 @@ export class Memories {
     return memory
   }
 
-  list(userId: string, filter: MemoryFilter): Promise<Page<Memory>> {
-    return this.repository.list(userId, filter)
+  list(place: Place, filter: MemoryFilter): Promise<Page<Memory>> {
+    return this.repository.list(place, filter)
   }
 
   /** `seenAt` is the `updatedAt` the person was looking at when they made the changes. */
@@ -58,7 +58,7 @@ export class Memories {
     if (current.updatedAt.getTime() !== seenAt.getTime()) throw changedElsewhere()
     const edited = editMemory(current, changes, this.clock())
     const reindex = indexableContent(current) !== indexableContent(edited)
-    await this.save(edited, current, { content: reindex, checklist: !sameChecklist(current.checklist, edited.checklist) })
+    await this.save(userId, edited, current, { content: reindex, checklist: !sameChecklist(current.checklist, edited.checklist) })
     if (!reindex) return edited
     this.notifyIndexer()
     return { ...edited, indexed: false }
@@ -67,7 +67,7 @@ export class Memories {
   async setCompleted(userId: string, id: string, completed: boolean): Promise<Memory> {
     const current = await this.get(userId, id)
     const edited = setCompleted(current, completed, this.clock())
-    await this.save(edited, current, { content: false, checklist: false })
+    await this.save(userId, edited, current, { content: false, checklist: false })
     return edited
   }
 
@@ -88,11 +88,27 @@ export class Memories {
     if (!(await this.repository.delete(userId, id))) throw notFound()
   }
 
-  private async save(edited: Memory, read: Memory, changed: { content: boolean; checklist: boolean }): Promise<void> {
-    if (await this.repository.save(edited, read.updatedAt, changed)) return
-    await this.get(read.userId, read.id)
+  /** What an earlier try saved. The id of a memory that someone else wrote is taken. */
+  private async savedBefore({ userId }: Place, id: string): Promise<Memory | null> {
+    const memory = await this.repository.get(userId, id)
+    if (memory && memory.userId !== userId) throw alreadyInUse()
+    return memory
+  }
+
+  private async save(
+    userId: string,
+    edited: Memory,
+    read: Memory,
+    changed: { content: boolean; checklist: boolean },
+  ): Promise<void> {
+    if (await this.repository.save(userId, edited, read.updatedAt, changed)) return
+    await this.get(userId, read.id)
     throw changedElsewhere()
   }
+}
+
+function alreadyInUse(): AppError {
+  return new AppError('conflict', 'That identifier is already in use.')
 }
 
 function changedElsewhere(): AppError {

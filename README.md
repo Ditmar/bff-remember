@@ -41,6 +41,7 @@ To run the tests on Docker, set `TEST_DATABASE_URL` to a separate database that 
 | `DELETE /v1/auth/sessions/current` | Sign out |
 | `GET /v1/flags` | Which features are on, for the app |
 | `GET`, `DELETE /v1/me` | See or delete the account |
+| `GET /v1/spaces` | The spaces of the person: the personal one, households and organizations |
 | `GET`, `POST /v1/memories` | List or save. Filters: `status=pending` for to-dos; `dueFrom` and `dueTo` for the to-dos of some days; `dateFrom` and `dateTo` for everything of some days; `person`, `place`, `item` |
 | `GET`, `PATCH`, `DELETE /v1/memories/:id` | Read, edit or delete |
 | `POST /v1/memories/:id/complete` and `/reopen` | Complete or reopen a to-do |
@@ -60,6 +61,15 @@ What the app needs to know:
 - When editing, send the `updatedAt` you last received. A 409 means it changed on another device: load it again.
 - A memory can have a list (`checklist`), and a to-do can have a date without a time (`task.hasTime: false`). See [Lists and dates without a time](#lists-and-dates-without-a-time).
 - Photos are sent one at a time, as the raw image (`Content-Type: image/jpeg`, `png` or `webp`), with an `id` made in the app too. Each memory returns them in `photos`, oldest first, each with a `url` that works for an hour.
+
+## Spaces
+
+Each memory is in one space: the personal one of someone, a household or an organization. `POST /memories`, `GET /memories` and `POST /search` take a `spaceId`, and use the personal one without it, so apps from before spaces work as always. A space that the person is not in is the same as one that does not exist: 404.
+
+- The personal space has the id of the person. The database creates it with the account, and nobody else can enter it.
+- Every query checks the membership itself (`isMember` and `memoriesOf`, in `prisma-spaces.ts`): use them in any new one.
+- A space without members is deleted, with its memories.
+- A server from before spaces works with the migrated database. To undo the migration anyway, see `prisma/rollback`.
 
 ## Architecture
 

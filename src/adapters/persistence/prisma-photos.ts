@@ -1,19 +1,20 @@
 import type { PhotoDeletionQueue, PhotoRepository } from '../../application/ports.ts'
 import type { ImageType, Photo } from '../../domain/photo.ts'
-import type { Prisma } from '../../generated/prisma/client.ts'
+import { Prisma } from '../../generated/prisma/client.ts'
+import { isMember, memoriesOf } from './prisma-spaces.ts'
 import type { PrismaClient } from './prisma.ts'
 
 export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
   constructor(private readonly db: PrismaClient) {}
 
-  async find(id: string): Promise<{ photo: Photo; userId: string } | null> {
-    const row = await this.db.photo.findUnique({ where: { id }, include: { memory: { select: { userId: true } } } })
-    return row && { photo: photoOf(row), userId: row.memory.userId }
+  async find(userId: string, id: string): Promise<{ photo: Photo; isTheirs: boolean } | null> {
+    const row = await this.db.photo.findUnique({ where: { id } })
+    return row && { photo: photoOf(row), isTheirs: (await this.count(userId, row.memoryId)) !== null }
   }
 
   async count(userId: string, memoryId: string): Promise<number | null> {
     const memory = await this.db.memory.findFirst({
-      where: { id: memoryId, userId },
+      where: { id: memoryId, ...memoriesOf(userId) },
       select: { _count: { select: { photos: true } } },
     })
     return memory?._count.photos ?? null
@@ -28,7 +29,7 @@ export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
         SELECT ${photo.id}::uuid, m.id, ${photo.key}, ${photo.contentType}, ${photo.size}::int,
           ${photo.createdAt}::timestamptz
         FROM memories m
-        WHERE m.id = ${photo.memoryId}::uuid AND m.user_id = ${userId}::uuid
+        WHERE m.id = ${photo.memoryId}::uuid AND ${isMember(userId, Prisma.sql`m.space_id`)}
           AND (SELECT count(*) FROM photos p WHERE p.memory_id = m.id) < ${max}::int
         ON CONFLICT DO NOTHING`,
     ])
@@ -38,7 +39,7 @@ export class PrismaPhotos implements PhotoRepository, PhotoDeletionQueue {
   }
 
   async delete(userId: string, memoryId: string, id: string): Promise<boolean> {
-    const { count } = await this.db.photo.deleteMany({ where: { id, memoryId, memory: { userId } } })
+    const { count } = await this.db.photo.deleteMany({ where: { id, memoryId, memory: memoriesOf(userId) } })
     return count === 1
   }
 

@@ -11,11 +11,13 @@ import type { Memories } from '../../application/memories.ts'
 import type { Photos } from '../../application/photos.ts'
 import type { IdentityProvider } from '../../application/ports.ts'
 import type { Search } from '../../application/search.ts'
+import type { Spaces } from '../../application/spaces.ts'
 import type { Suggester } from '../../application/suggestions.ts'
 import { authRoutes } from './auth-routes.ts'
 import { handleErrors } from './errors.ts'
 import { flagRoutes } from './flag-routes.ts'
 import { memoryRoutes } from './memory-routes.ts'
+import { spaceRoutes } from './space-routes.ts'
 
 export interface Services {
   auth: Auth
@@ -24,6 +26,7 @@ export interface Services {
   memories: Memories
   photos: Photos
   search: Search
+  spaces: Spaces
   suggester: Suggester
   /** Throws if the database does not respond. */
   checkHealth: () => Promise<void>
@@ -68,6 +71,7 @@ export async function createServer(services: Services, options: ServerOptions): 
   })
   await app.register(flagRoutes(services), { prefix: '/v1' })
   await app.register(authRoutes(services), { prefix: '/v1' })
+  await app.register(spaceRoutes(services), { prefix: '/v1' })
   await app.register(memoryRoutes(services), { prefix: '/v1' })
   return app
 }

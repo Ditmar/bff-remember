@@ -1,9 +1,10 @@
-import type { IndexJob, IndexQueue, MemoryFilter, MemoryRepository, Page } from '../../application/ports.ts'
+import type { IndexJob, IndexQueue, MemoryFilter, MemoryRepository, Page, Place } from '../../application/ports.ts'
 import { AppError } from '../../domain/errors.ts'
 import { FALLBACK_CONFIGURATION, type Language, textSearchConfigurations } from '../../domain/language.ts'
 import { indexableContent, type Memory } from '../../domain/memory.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
 import { photoOf } from './prisma-photos.ts'
+import { isMember, memoriesOf } from './prisma-spaces.ts'
 import type { PrismaClient } from './prisma.ts'
 
 const whole = {
@@ -19,8 +20,8 @@ function configurationOf(memory: Prisma.Sql, defaultLanguage: Language): Prisma.
 }
 
 /*
- * There is no vector index on purpose: each search compares only one person's
- * memories (hundreds or thousands), so it is exact. An HNSW index would search
+ * There is no vector index on purpose: each search compares only the
+ * memories of one space (hundreds or thousands), so it is exact. An HNSW index would search
  * everyone's and filter afterwards, losing results.
  */
 export class PrismaMemories implements MemoryRepository, IndexQueue {
@@ -33,23 +34,17 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   ) {}
 
   async create(m: Memory): Promise<boolean> {
-    if (m.checklist.length === 0) {
-      const { count } = await this.db.memory.createMany({
-        data: [{ id: m.id, userId: m.userId, createdAt: m.createdAt, nextIndexAt: m.createdAt, ...columns(m) }],
-        skipDuplicates: true,
-      })
-      return count === 1
-    }
     // One statement: the memory is never there without its list. If it was already there, nothing changes.
     const c = columns(m)
     const created = await this.db.$queryRaw<{ id: string }[]>`
       WITH saved AS (
-        INSERT INTO memories (id, user_id, text, person, place, item, is_task, due_at, due_has_time, completed_at,
+        INSERT INTO memories (id, user_id, space_id, text, person, place, item, is_task, due_at, due_has_time, completed_at,
           mentioned_at, mentioned_has_time, language, created_at, updated_at, next_index_at)
-        VALUES (${m.id}::uuid, ${m.userId}::uuid, ${c.text}, ${c.person}, ${c.place}, ${c.item}, ${c.isTask}::boolean,
+        SELECT ${m.id}::uuid, ${m.userId}::uuid, ${m.spaceId}::uuid, ${c.text}, ${c.person}, ${c.place}, ${c.item}, ${c.isTask}::boolean,
           ${c.dueAt}::timestamptz, ${c.dueHasTime}::boolean, ${c.completedAt}::timestamptz,
           ${c.mentionedAt}::timestamptz, ${c.mentionedHasTime}::boolean, ${c.language},
-          ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz)
+          ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
+        WHERE ${isMember(m.userId, Prisma.sql`${m.spaceId}::uuid`)}
         ON CONFLICT DO NOTHING
         RETURNING id
       ), items AS (${insertItems(m)})
@@ -58,17 +53,17 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   }
 
   async get(userId: string, id: string): Promise<Memory | null> {
-    const row = await this.db.memory.findFirst({ where: { id, userId }, include: whole })
+    const row = await this.db.memory.findFirst({ where: { id, ...memoriesOf(userId) }, include: whole })
     return row && this.toDomain(row)
   }
 
-  async list(userId: string, filter: MemoryFilter): Promise<Page<Memory>> {
+  async list({ userId, spaceId }: Place, filter: MemoryFilter): Promise<Page<Memory>> {
     const pending = filter.status === 'pending'
     const dated = filter.dueFrom !== undefined || filter.dueTo !== undefined
     const byDue = pending || dated
     const same = (value: string) => ({ equals: value, mode: 'insensitive' as const })
     const base: Prisma.MemoryWhereInput = {
-      userId,
+      ...memoriesOf(userId, spaceId),
       ...(pending && { isTask: true, completedAt: null }),
       ...(dated && {
         isTask: true,
@@ -131,10 +126,10 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     }
   }
 
-  async save(m: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean> {
+  async save(userId: string, m: Memory, readAt: Date, changed: { content: boolean; checklist: boolean }): Promise<boolean> {
     if (!changed.checklist) {
       const { count } = await this.db.memory.updateMany({
-        where: { id: m.id, userId: m.userId, updatedAt: readAt },
+        where: { id: m.id, ...memoriesOf(userId), updatedAt: readAt },
         data: {
           ...columns(m),
           ...(changed.content && {
@@ -160,7 +155,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
           completed_at = ${c.completedAt}::timestamptz, mentioned_at = ${c.mentionedAt}::timestamptz,
           mentioned_has_time = ${c.mentionedHasTime}::boolean, language = ${c.language},
           updated_at = ${c.updatedAt}::timestamptz${reindex}
-        WHERE id = ${m.id}::uuid AND user_id = ${m.userId}::uuid AND updated_at = ${readAt}::timestamptz
+        WHERE id = ${m.id}::uuid AND ${isMember(userId, Prisma.sql`memories.space_id`)} AND updated_at = ${readAt}::timestamptz
         RETURNING id
       ), removed AS (
         DELETE FROM checklist_items i USING saved
@@ -179,7 +174,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     // goes forward, so that an edit of what was there before is refused.
     await this.db.$executeRaw`
       WITH mine AS (
-        SELECT id FROM memories WHERE id = ${id}::uuid AND user_id = ${userId}::uuid FOR UPDATE
+        SELECT id FROM memories WHERE id = ${id}::uuid AND ${isMember(userId, Prisma.sql`memories.space_id`)} FOR UPDATE
       ), changed AS (
         UPDATE checklist_items i
         SET completed_at = CASE WHEN ${completed}::boolean THEN ${now}::timestamptz END
@@ -193,12 +188,12 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   }
 
   async delete(userId: string, id: string): Promise<boolean> {
-    const { count } = await this.db.memory.deleteMany({ where: { id, userId } })
+    const { count } = await this.db.memory.deleteMany({ where: { id, ...memoriesOf(userId) } })
     return count === 1
   }
 
   async searchByMeaning(
-    userId: string,
+    { userId, spaceId }: Place,
     { vector, model, minSimilarity, minShareOfBest, limit }: Parameters<MemoryRepository['searchByMeaning']>[1],
   ): Promise<Memory[]> {
     const v = JSON.stringify(vector)
@@ -206,7 +201,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       WITH compared AS (
         SELECT id, created_at, 1 - (embedding <=> ${v}::vector) AS similarity
         FROM memories
-        WHERE user_id = ${userId}::uuid AND embedding_model = ${model}
+        WHERE space_id = ${spaceId}::uuid AND ${isMember(userId, Prisma.sql`${spaceId}::uuid`)} AND embedding_model = ${model}
       )
       SELECT id FROM compared
       WHERE similarity >= ${minSimilarity}::float8
@@ -217,7 +212,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   }
 
   async searchByKeywords(
-    userId: string,
+    { userId, spaceId }: Place,
     query: string,
     { also, limit }: Parameters<MemoryRepository['searchByKeywords']>[2],
   ): Promise<Memory[]> {
@@ -231,7 +226,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
         SELECT m.id, m.created_at, m.embedding_model IS NOT DISTINCT FROM ${this.model} AS indexed,
           ${configuration} AS configuration, concat_ws(' ', m.text, m.person, m.place, m.item) AS content
         FROM memories m
-        WHERE m.user_id = ${userId}::uuid
+        WHERE m.space_id = ${spaceId}::uuid AND ${isMember(userId, Prisma.sql`${spaceId}::uuid`)}
       ), matches AS (
         SELECT mine.id, mine.created_at, mine.indexed, cardinality(d.words) AS asked,
           (SELECT count(*) FROM unnest(d.words) AS word WHERE word = ANY (tsvector_to_array(d.doc))) AS matched,
@@ -294,7 +289,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   private async load(userId: string, ranked: { id: string }[]): Promise<Memory[]> {
     if (ranked.length === 0) return []
     const rows = await this.db.memory.findMany({
-      where: { userId, id: { in: ranked.map((r) => r.id) } },
+      where: { ...memoriesOf(userId), id: { in: ranked.map((r) => r.id) } },
       include: whole,
     })
     const byId = new Map(rows.map((r) => [r.id, this.toDomain(r)]))
@@ -305,6 +300,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     return {
       id: r.id,
       userId: r.userId,
+      spaceId: r.spaceId,
       text: r.text,
       person: r.person,
       place: r.place,

@@ -12,6 +12,7 @@ import { PrismaFlags } from './adapters/persistence/prisma-flags.ts'
 import { PrismaPhotos } from './adapters/persistence/prisma-photos.ts'
 import { PrismaIdentity } from './adapters/persistence/prisma-identity.ts'
 import { PrismaMemories } from './adapters/persistence/prisma-memories.ts'
+import { PrismaSpaces } from './adapters/persistence/prisma-spaces.ts'
 import { connect } from './adapters/persistence/prisma.ts'
 import { Auth } from './application/auth.ts'
 import { Flags } from './application/flags.ts'
@@ -24,6 +25,7 @@ import type {
   Clock, EmailSender, EmbeddingGenerator, IntentClassifier, PhoneNumbers, PhotoStorage,
 } from './application/ports.ts'
 import { Search } from './application/search.ts'
+import { Spaces } from './application/spaces.ts'
 import { Suggester } from './application/suggestions.ts'
 import type { Config } from './config.ts'
 
@@ -76,6 +78,7 @@ export async function compose(
       photos: new Photos(photoRepository, photoRepository, photoStorage, flags, logger, cleaner.notify, clock),
       memories: new Memories(repository, indexer.notify, clock),
       suggester: new Suggester(flags, intents, overrides.phones ?? new LibPhoneNumbers(), logger),
+      spaces: new Spaces(new PrismaSpaces(db)),
       search: new Search(repository, embeddings, logger),
       checkHealth: async () => {
         await db.$queryRaw`SELECT 1`

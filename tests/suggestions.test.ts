@@ -285,7 +285,7 @@ describe('when something fails, the note is saved and nothing private is logged'
     const logs: unknown[] = []
     const logger = { info() {}, error: (...entry: unknown[]) => void logs.push(entry) }
     const suggester = new Suggester({ isOn: fail }, new Intents(good, logger), new LibPhoneNumbers(), logger)
-    const memory = createMemory(randomUUID(), randomUUID(), { text: NOTE, language: 'es' }, new Date())
+    const memory = createMemory(randomUUID(), { userId: randomUUID(), spaceId: randomUUID() }, { text: NOTE, language: 'es' }, new Date())
     expect(await suggester.propose(memory, NOTE, 'BO')).toBeNull()
     expect(logs).toEqual([[{ error: 'RangeError' }, 'Could not make suggestions for a note']])
   })

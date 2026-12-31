@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { MAX_CHECKLIST_ITEM_LENGTH, MAX_CHECKLIST_ITEMS, type Memory } from '../../domain/memory.ts'
 import type { Photo } from '../../domain/photo.ts'
+import type { Role, SpaceKind } from '../../domain/space.ts'
 
 export const email = z.string().trim().toLowerCase().max(254).pipe(z.email('Enter a valid email.'))
 
@@ -17,8 +18,11 @@ const detail = words
 const text = words.min(1, 'Write what you want to remember.').max(4000)
 const detailFilter = words.min(1).max(120).optional()
 
+export const spaceId = z.uuid().toLowerCase().optional().describe('One of `GET /spaces`. Without it, the personal one')
+
 export const listQuery = z
   .object({
+    spaceId,
     status: z.enum(['all', 'pending']).default('all').describe('`pending`: only the to-dos not done yet'),
     limit: z.coerce.number().int().min(1).max(100).default(30),
     cursor: z.string().max(200).optional(),
@@ -87,6 +91,7 @@ const region = z
 
 export const newMemory = z.strictObject({
   id: z.uuid().toLowerCase().optional().describe('UUID made by the app; makes retries safe'),
+  spaceId,
   text,
   person: detail.optional(),
   place: detail.optional(),
@@ -192,6 +197,16 @@ export const sessionOutput = z.object({
   refreshToken: z.string(),
   expiresIn: z.number().describe('Lifetime of the access token, in seconds'),
   user: z.object({ id: z.string(), email: z.string() }),
+})
+
+const kinds = ['personal', 'household', 'organization'] as const satisfies SpaceKind[]
+const roles = ['owner', 'admin', 'manager', 'supervisor', 'member', 'seller', 'viewer'] as const satisfies Role[]
+
+export const spaceOutput = z.object({
+  id: z.string(),
+  kind: z.enum(kinds),
+  name: z.string().nullable().describe('null for the personal one'),
+  role: z.enum(roles).describe('What the person can do in it'),
 })
 
 export const errorOutput = z.object({
