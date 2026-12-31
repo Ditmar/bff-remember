@@ -10,6 +10,7 @@ import type { Auth } from '../../application/auth.ts'
 import type { Chat } from '../../application/chat.ts'
 import type { Companies } from '../../application/companies.ts'
 import type { CustomerChat } from '../../application/customer-chat.ts'
+import type { ContextReader } from '../../application/context-reader.ts'
 import type { Customers } from '../../application/customers.ts'
 import type { Deals } from '../../application/deals.ts'
 import type { Devices } from '../../application/devices.ts'
@@ -45,6 +46,7 @@ export interface Services {
   auth: Auth
   chat: Chat
   companies: Companies
+  contextReader: ContextReader
   customerChat: CustomerChat
   customers: Customers
   deals: Deals

@@ -19,7 +19,7 @@ const detail = words
   .max(120)
   .nullable()
   .transform((v) => v || null)
-const text = words.min(1, 'Write what you want to remember.').max(4000)
+export const text = words.min(1, 'Write what you want to remember.').max(4000)
 const detailFilter = words.min(1).max(120).optional()
 
 export const spaceId = z.uuid().toLowerCase().optional().describe('One of `GET /spaces`. Without it, the personal one')

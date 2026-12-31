@@ -58,6 +58,12 @@ export const flagDefinitions = {
     description:
       'What a memory says is read in the background: loans with rules and, if the server has an AI (AI_PROVIDER_API_KEY), other data with it, also in its photos and documents. The text and the files are then sent to that AI. It is a proposal until a person confirms it.',
   },
+  assistedSave: {
+    enabled: false,
+    sentToApp: true,
+    description:
+      'When someone saves a new memory, an AI reads it first and fills in what they left empty: person, place, thing, date and time, and whether it is something to do. The text is then sent to that AI. It is always off on a server without an AI (AI_PROVIDER_API_KEY).',
+  },
   agent: {
     enabled: false,
     sentToApp: true,

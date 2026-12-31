@@ -42,6 +42,7 @@ import { Deals } from './application/deals.ts'
 import { Devices } from './application/devices.ts'
 import { Documents } from './application/documents.ts'
 import { Facts } from './application/facts.ts'
+import { ContextReader } from './application/context-reader.ts'
 import { FileReader, READ_FILE } from './application/file-reader.ts'
 import { Flags } from './application/flags.ts'
 import { Indexer } from './application/indexer.ts'
@@ -121,8 +122,9 @@ export async function compose(
   const photoStorage = overrides.photoStorage === undefined ? choosePhotoStorage(config) : overrides.photoStorage
   // Without somewhere to keep them, nobody can add photos.
   const push = overrides.push === undefined ? choosePush(config) : overrides.push
+  const provider = overrides.ai === undefined ? chooseAi(config) : overrides.ai
   const fixed = {
-    ...config.flags, ...(!photoStorage && { photos: false, documents: false }), ...(!push && { serverNotifications: false }),
+    ...config.flags, ...(!photoStorage && { photos: false, documents: false }), ...(!push && { serverNotifications: false }), ...(!provider && { assistedSave: false }),
   }
   const flags = new Flags(new PrismaFlags(db), logger, clock, fixed)
   const intents = new Intents(overrides.classifier ?? new RuleClassifier(), logger)
@@ -130,7 +132,6 @@ export async function compose(
   const cleaner = new PhotoCleaner(photoRepository, photoStorage, logger, clock)
   const spaces = new Spaces(new PrismaSpaces(db))
   const jobs = new Jobs(new PrismaJobs(db), logger, clock)
-  const provider = overrides.ai === undefined ? chooseAi(config) : overrides.ai
   const ai = provider && new Ai(provider, new PrismaAiCalls(db), config.AI_MONTHLY_BUDGET_USD, logger, clock, overrides.transcriber === undefined ? chooseTranscriber(config) : overrides.transcriber)
   const factRepository = new PrismaFacts(db, clock)
   const reader = new Reader(flags, () => memories, factRepository, ai, clock)
@@ -205,6 +206,7 @@ export async function compose(
       documents,
       fileReader,
       memories,
+      contextReader: new ContextReader(flags, ai, logger, clock),
       suggester: new Suggester(flags, intents, phones, logger),
       spaces,
       search,

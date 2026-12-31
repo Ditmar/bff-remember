@@ -66,7 +66,8 @@ export function requestFor(memory: Pick<Memory, 'text' | 'createdAt'>): AiReques
   }
 }
 
-const simple = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
+/** To compare words, whatever their accents, capitals and spaces. */
+export const simple = (text: string): string => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim()
 const digits = (text: string): string => text.replace(/\D/g, '')
 
 const documentKinds = [...kinds, 'product', 'document_type', 'invoice_number'] as const

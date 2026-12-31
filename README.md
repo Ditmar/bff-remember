@@ -211,6 +211,28 @@ On by default. While it is on, the app sends the date that the words of a memory
 
 Off by default. While it is on, `POST /v1/memories` also says what can be done with the note. See [Suggestions](#suggestions).
 
+### `assistedSave`
+
+Off by default, and always off without an AI (`AI_PROVIDER_API_KEY`). While it is on, the app asks `POST /v1/memories/context` before saving a new memory. See [Saving with an AI](#saving-with-an-ai).
+
+## Saving with an AI
+
+With the `assistedSave` flag on, `POST /v1/memories/context` reads a text that is about to be saved and says what it is about:
+
+```json
+{ "text": "Mañana a las 3 llevo la lavadora al taller de Carlos", "timeZone": "America/La_Paz" }
+```
+
+```json
+{ "context": { "person": "Carlos", "place": "taller de Carlos", "item": "lavadora", "task": { "dueAt": "2027-01-01T19:00:00.000Z", "hasTime": true }, "mentionedDate": null } }
+```
+
+- It stores nothing. The app fills in only what the person left empty and saves as always, so retries and conflicts work the same with it and without it.
+- It is one call to the AI, without tools (`src/application/context-reader.ts`), and not the agent of the chat, that can ask questions and makes several.
+- What the AI answers is checked against the text: a name, a place or a thing that is not written there is dropped, and so is a date without the words that say it, or an hour that nobody wrote.
+- `task` is for what is still to be done. A date that has passed, or that is only a fact, goes in `mentionedDate`.
+- `context` is `null` if the AI failed, took more than 8 seconds or has no budget left. The memory is then saved as it was written.
+
 ## Suggestions
 
 "número de Charly 75732654" can become a contact. With the `suggestions` flag on, the answer to `POST /v1/memories` has one more field, also when a retry gets a memory that was already saved:
