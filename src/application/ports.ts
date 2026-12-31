@@ -8,6 +8,7 @@ import type { Customer, CustomerMessage, Product } from '../domain/customer.ts'
 import type { Deal, DealEvent, DealStatus } from '../domain/deal.ts'
 import type { Fact, FactSource, NewFact } from '../domain/fact.ts'
 import type { CustomerPulse, OverdueCommitment } from '../domain/follow-up.ts'
+import type { Repeat } from '../domain/repeat.ts'
 import type { Classification } from '../domain/intents/classify.ts'
 import type { Language } from '../domain/language.ts'
 import type { Alias, LoanNote } from '../domain/loans.ts'
@@ -438,7 +439,7 @@ export interface Looked {
   version: Date
   text: string
   /** While it is still to be done. */
-  due: { at: Date; hasTime: boolean } | null
+  due: { at: Date; hasTime: boolean; /** Only of a series. */ repeat?: Pick<Repeat, 'days' | 'until'> } | null
 }
 
 export interface ConversationRepository {
@@ -542,7 +543,7 @@ export interface DeviceRepository {
 
 export interface NotificationRepository {
   /** What is to be done around now in shared spaces, for each person who can see it, has to know and has a phone. */
-  due(now: Date): Promise<{ memoryId: string; userId: string; dueAt: Date; hasTime: boolean; timeZone: string }[]>
+  due(now: Date): Promise<{ memoryId: string; userId: string; dueAt: Date; hasTime: boolean; repeat: Repeat | null; timeZone: string }[]>
   /** Each household or personal space where something says that there is a warranty, for each person with a phone who can see it. */
   withWarranties(now: Date): Promise<(Place & { timeZone: string })[]>
   /** Those that were already there are left out. Each new one has its job. Returns how many are new. */

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { Memory } from './memory.ts'
+import type { Repeat } from './repeat.ts'
 
 /**
  * `proposed`: waits for the person. `accepted`: they said yes, or it didn't need it,
@@ -9,7 +10,7 @@ export type ActionStatus = 'proposed' | 'accepted' | 'done' | 'failed' | 'cancel
 
 /** What a memory says, as far as an AI can change it. */
 export type Content = Pick<Memory, 'text' | 'person' | 'place' | 'item'> & {
-  task: { dueAt: string | null; hasTime: boolean } | null
+  task: { dueAt: string | null; hasTime: boolean; /** Only of a series. */ repeat?: Pick<Repeat, 'days' | 'until'> } | null
   checklist: string[]
   visibility: 'space' | 'selected' | 'private'
 }
@@ -63,7 +64,7 @@ export const fingerprintOf = ({ id, userId, spaceId, requestHash, version, expir
 
 export const contentOf = ({ text, person, place, item, task, checklist, audience }: Memory): Content => ({
   text, person, place, item,
-  task: task && { dueAt: task.dueAt?.toISOString() ?? null, hasTime: task.hasTime },
+  task: task && { dueAt: task.dueAt?.toISOString() ?? null, hasTime: task.hasTime, ...(task.repeat && { repeat: { days: task.repeat.days, until: task.repeat.until } }) },
   checklist: checklist.map(({ text }) => text),
   visibility: audience.visibility,
 })

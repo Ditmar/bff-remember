@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { mondayFirst } from '../../domain/repeat.ts'
 import type { Writer } from '../actions.ts'
 import type { Entered } from '../spaces.ts'
 import { referenceOutput } from './reference.ts'
@@ -41,7 +42,7 @@ export const readTool = <Input extends z.ZodType, Output extends z.ZodType>(defi
 
 const content = z.object({
   text: z.string(), person: z.string().nullable(), place: z.string().nullable(), item: z.string().nullable(),
-  task: z.object({ dueAt: z.string().nullable(), hasTime: z.boolean() }).nullable(),
+  task: z.object({ dueAt: z.string().nullable(), hasTime: z.boolean(), repeat: z.object({ days: z.array(z.enum(mondayFirst)), until: z.string() }).optional() }).nullable(),
   checklist: z.array(z.string()), visibility: z.enum(['space', 'selected', 'private']),
 })
 

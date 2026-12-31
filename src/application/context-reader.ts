@@ -1,7 +1,8 @@
 import { z } from 'zod'
 import { AppError } from '../domain/errors.ts'
 import type { MentionedDate } from '../domain/memory.ts'
-import { instantAt, localTime } from '../domain/zones.ts'
+import { mondayFirst, type Repeat, startSeries } from '../domain/repeat.ts'
+import { dayIn, instantAt, localTime } from '../domain/zones.ts'
 import { type Ai, AiError } from './ai.ts'
 import type { Flags } from './flags.ts'
 import { errorType } from './intents.ts'
@@ -14,7 +15,7 @@ export interface Context {
   place: string | null
   item: string | null
   /** Null: it is nothing to do. */
-  task: { dueAt: Date | null; hasTime: boolean } | null
+  task: { dueAt: Date | null; hasTime: boolean; /** Only of a series. */ repeat?: Pick<Repeat, 'days' | 'until' | 'timeZone'> } | null
   /** The day it is about, if it is not the one of `task`. */
   mentionedDate: MentionedDate | null
 }
@@ -36,6 +37,14 @@ const answer = z.strictObject({
   item: z.string().nullable(),
   todo: z.boolean(),
   when: z.strictObject({ day: z.string(), time: z.string().nullable(), quote: z.string() }).nullable(),
+  repeat: z
+    .strictObject({
+      days: z.array(z.enum(mondayFirst)),
+      lasts: z.strictObject({ count: z.number(), unit: z.enum(['day', 'week', 'month']) }).nullable(),
+      until: z.string().nullable(),
+      quote: z.string(),
+    })
+    .nullable(),
 })
 export type ContextAnswer = z.infer<typeof answer>
 const SCHEMA = z.toJSONSchema(answer)
@@ -54,7 +63,14 @@ when: the date that the note is about, also if it has passed. null if it says no
 - day: YYYY-MM-DD. Take it from "days", that has the days around the one it was written, and count from "written" for the others. A weekday alone is the next one, or the last one if it already happened.
 - time: HH:MM, from 00:00 to 23:59, only if the note says an hour or how long is left. "In the morning" is not an hour: null. An hour from 1 to 6 without anything else is in the afternoon.
 - quote: the exact words of the note that say it, copied without changing a letter.
-With several dates, the one when it has to be done.`
+With several dates, the one when it has to be done.
+
+repeat: only if the writer has to do it again on some days of the week ("de lunes a viernes", "todos los días", "on Tuesdays"). null for anything else, also for what repeats by month or by year.
+- days: all of them. "Every day" are the seven.
+- lasts: only if the note says for how long ("por 3 meses"). A year is 12 months. Otherwise null.
+- until: YYYY-MM-DD, only if the note says its last day. Otherwise null.
+- quote: the exact words of the note that say the days.
+Then todo is true, and when has its first day and its hour, with the words of the hour in its quote ("a las 7 pm"). If the note says no hour, when is null.`
 
 const weekdayOf = (day: string) => new Intl.DateTimeFormat('en', { timeZone: 'UTC', weekday: 'long' }).format(new Date(`${day}T00:00:00Z`))
 const addDays = (day: string, count: number) => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10)
@@ -68,7 +84,7 @@ export function contextRequest({ text, writtenAt, timeZone }: Note): AiRequest {
     instructions: INSTRUCTIONS,
     messages: [{ role: 'user', text: JSON.stringify({ written: written.slice(0, 16), weekday: weekdayOf(today), days, note: text }) }],
     output: { name: 'context', schema: SCHEMA },
-    maxOutputTokens: 300,
+    maxOutputTokens: 400,
     // Someone is waiting to save.
     timeoutMs: 8_000,
   }
@@ -88,16 +104,32 @@ const HOUR =
   /\d|\b(?:una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|media|horas?|minutos?|mediodia|medianoche|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|half|hours?|minutes?|noon|midday|midnight)\b/
 
 /** Only what the note backs. What an AI answers is never trusted. */
-export function contextFrom({ text, timeZone }: Pick<Note, 'text' | 'timeZone'>, given: ContextAnswer, now: Date): Context {
+export function contextFrom({ text, timeZone }: Pick<Note, 'text' | 'timeZone'>, given: ContextAnswer, now: Date, canRepeat = false): Context {
   const words = simple(text)
   const isThere = (value: string) => simple(value) !== '' && words.includes(simple(value))
   const detail = (value: string | null) => (value && isThere(value) && value.trim().length <= MAX_DETAIL ? value.trim() : null)
   const when = given.when && isThere(given.when.quote) ? momentOf(given.when, timeZone) : null
   const isToCome = when !== null && when.at > now
+  const series = canRepeat && given.repeat && isThere(given.repeat.quote) ? seriesFrom(given.repeat, when, timeZone, now) : null
   return {
     person: detail(given.person), place: detail(given.place), item: detail(given.item),
-    task: given.todo ? (isToCome ? { dueAt: when.at, hasTime: when.hasTime } : { dueAt: null, hasTime: false }) : null,
-    mentionedDate: given.todo && isToCome ? null : when,
+    task: series ?? (given.todo ? (isToCome ? { dueAt: when.at, hasTime: when.hasTime } : { dueAt: null, hasTime: false }) : null),
+    mentionedDate: series || (given.todo && isToCome) ? null : when,
+  }
+}
+
+/** Null if it can't be one: the note is then read as any other. */
+function seriesFrom({ days, lasts, until }: NonNullable<ContextAnswer['repeat']>, when: MentionedDate | null, timeZone: string, now: Date): Context['task'] {
+  const { at: dueAt, hasTime } = when ?? { at: new Date(instantAt(addDays(dayIn(now, timeZone), 1), 0, timeZone).getTime() - 1), hasTime: false }
+  const isLength = lasts && Number.isInteger(lasts.count) && lasts.count >= 1 && lasts.count <= 1_000
+  const isDay = until !== null && z.iso.date().safeParse(until).success
+  try {
+    const series = startSeries({ dueAt, hasTime }, { days, timeZone, ...(isLength && { lasts }), ...(isDay && { until }) }, now)
+    const { last: _, ...repeat } = series.repeat
+    return { dueAt: series.dueAt, hasTime, repeat }
+  } catch (err) {
+    if (err instanceof AppError) return null
+    throw err
   }
 }
 
@@ -124,7 +156,7 @@ export class ContextReader {
     if (!this.ai || !(await this.flags.isOn('assistedSave'))) throw new AppError('feature_off', 'This is not available right now.')
     try {
       const reply = await this.ai.ask('context', userId, contextRequest({ text, timeZone, writtenAt }))
-      return contextFrom({ text, timeZone }, parseContext(reply.text), this.clock())
+      return contextFrom({ text, timeZone }, parseContext(reply.text), this.clock(), await this.flags.isOn('series'))
     } catch (err) {
       // Only the type: the message and the stack may have words of the note.
       this.logger.error({ error: errorType(err) }, 'Could not read the context of a note')

@@ -154,6 +154,8 @@ model Memory {
   dueAt            DateTime? @map("due_at") @db.Timestamptz(3)
   dueHasTime       Boolean   @default(true) @map("due_has_time")
   completedAt      DateTime? @map("completed_at") @db.Timestamptz(3)
+  /// Of a series, its rule (Repeat in src/domain/repeat.ts). Then dueAt is always the next one.
+  dueRepeat        Json?     @map("due_repeat")
   /// The date its words mention, only to find it: it is not a to-do. Without a time, as in dueAt.
   mentionedAt      DateTime? @map("mentioned_at") @db.Timestamptz(3)
   mentionedHasTime Boolean   @default(true) @map("mentioned_has_time")

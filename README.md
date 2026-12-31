@@ -215,6 +215,30 @@ Off by default. While it is on, `POST /v1/memories` also says what can be done w
 
 Off by default, and always off without an AI (`AI_PROVIDER_API_KEY`). While it is on, the app asks `POST /v1/memories/context` before saving a new memory. See [Saving with an AI](#saving-with-an-ai).
 
+### `series`
+
+Off by default. While it is on, reminders that repeat on some days of the week can be made: by the assistant, by `assistedSave` and by hand. Those already made go on while it is off. See [Series](#series-1).
+
+## Series
+
+"Debo ejercitar Duolingo de lunes a viernes a las 7 pm" is one memory with a rule, and not sixty:
+
+```json
+"task": {
+  "dueAt": "2027-01-04T23:00:00.000Z", "hasTime": true, "completedAt": null,
+  "repeat": { "days": ["monday", "tuesday", "wednesday", "thursday", "friday"], "until": "2027-04-03", "timeZone": "America/La_Paz", "upcoming": ["2027-01-04T23:00:00.000Z", "…"] }
+}
+```
+
+- `dueAt` is always the next one. A series that is asked for on a Saturday starts on Monday. The time is the one of the clocks of `timeZone`, also when they change.
+- To make one, `task.repeat` takes `days`, `timeZone` and, optionally, `until`. **Without `until` it lasts three months** (`USUAL_LENGTH` in `src/domain/repeat.ts`). In an edit, a missing `repeat` leaves it as it was, and `null` makes it happen only once.
+- `upcoming` has the next 30, for the phone to warn of them without a connection. It is only there in a series.
+- `POST /v1/memories/{id}/complete` does the next one and moves `dueAt` to the one after it; those that were missed are left behind. With `{ "dueAt": … }`, the date that the person saw, trying again never does two. `reopen` undoes the last one. After the last one, the memory is done.
+- `dateFrom`, `dueFrom` and the assistant find it on each of its days, once.
+- It repeats by days of the week only, not by month or by year.
+
+An API from before it answers 400 to the field. Before going back to one, turn `series` off and run `prisma/rollback/20270103000000_series.sql`: the memories stay, each with its next date only.
+
 ## Saving with an AI
 
 With the `assistedSave` flag on, `POST /v1/memories/context` reads a text that is about to be saved and says what it is about:

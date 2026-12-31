@@ -2,6 +2,7 @@ import type { Device, DeviceRepository, NewJob, NotificationRepository } from '.
 import { Prisma } from '../../generated/prisma/client.ts'
 import { seenByMember } from './access.ts'
 import { insertJobs } from './prisma-jobs.ts'
+import { repeatOf } from './prisma-memories.ts'
 import type { PrismaClient } from './prisma.ts'
 
 export class PrismaNotifications implements NotificationRepository, DeviceRepository {
@@ -24,19 +25,21 @@ export class PrismaNotifications implements NotificationRepository, DeviceReposi
     await this.db.device.deleteMany({ where: { sessionId } })
   }
 
-  due(now: Date): ReturnType<NotificationRepository['due']> {
+  async due(now: Date): ReturnType<NotificationRepository['due']> {
     // Two days around: a day without a time is not at the same moment for everyone.
-    return this.db.$queryRaw`
-      SELECT m.id AS "memoryId", ms.user_id AS "userId", m.due_at AS "dueAt", m.due_has_time AS "hasTime", d.time_zone AS "timeZone"
+    const rows = await this.db.$queryRaw<(Omit<Awaited<ReturnType<NotificationRepository['due']>>[number], 'repeat'> & { repeat: unknown })[]>`
+      SELECT m.id AS "memoryId", ms.user_id AS "userId", m.due_at AS "dueAt", m.due_has_time AS "hasTime", m.due_repeat AS repeat, d.time_zone AS "timeZone"
       FROM memories m
       JOIN spaces s ON s.id = m.space_id AND s.kind <> 'personal'
       JOIN memberships ms ON ms.space_id = m.space_id
       ${phoneOf(now)}
       WHERE m.is_task AND m.completed_at IS NULL
-        AND m.due_at > ${now}::timestamptz - interval '1 day' AND m.due_at < ${now}::timestamptz + interval '2 days'
+        -- A series goes on even if one of them was missed.
+        AND (m.due_at > ${now}::timestamptz - interval '1 day' OR m.due_repeat IS NOT NULL) AND m.due_at < ${now}::timestamptz + interval '2 days'
         AND ${seenByMember(now)}
         -- At work, what everyone can see is not for everyone to do.
         AND (s.kind = 'household' OR m.user_id = ms.user_id OR m.visibility = 'selected')`
+    return rows.map((row) => ({ ...row, repeat: repeatOf(row.repeat) }))
   }
 
   withWarranties(now: Date): ReturnType<NotificationRepository['withWarranties']> {

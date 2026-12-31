@@ -30,12 +30,14 @@ interface Options {
   ai?: Record<string, string>
   /** The AI fills in the context of what is saved. It needs `ai`. */
   assistedSave?: boolean
+  /** Reminders that repeat. */
+  series?: boolean
   webOrigins?: string
   /** The folder of the API, if it is another version of it. */
   root?: string
 }
 
-export async function startLocalApi({ port = 0, suggestions = true, mentionedDates = true, households = false, companies = false, agent = false, assistedSave = false, ai = {}, webOrigins = '', root = join(import.meta.dirname, '..') }: Options = {}) {
+export async function startLocalApi({ port = 0, suggestions = true, mentionedDates = true, households = false, companies = false, agent = false, assistedSave = false, series = false, ai = {}, webOrigins = '', root = join(import.meta.dirname, '..') }: Options = {}) {
   const database = await startDatabase(root)
   const storage = await startPhotoStorage()
   const usedPort = port || (await freePort())
@@ -64,6 +66,7 @@ export async function startLocalApi({ port = 0, suggestions = true, mentionedDat
       ...(companies && agent && { FLAG_COMPANY_SIMULATOR: 'on' }),
       ...(agent && { FLAG_AGENT: 'on' }),
       ...(assistedSave && { FLAG_ASSISTED_SAVE: 'on' }),
+      ...(series && { FLAG_SERIES: 'on' }),
       ...ai,
       ...(!mentionedDates && { FLAG_MENTIONED_DATES: 'off' }),
     },
@@ -144,7 +147,7 @@ if (process.argv[1] === import.meta.filename) {
   const { values } = parseArgs({
     options: { off: { type: 'boolean' }, ai: { type: 'boolean' }, port: { type: 'string', default: '3333' }, origins: { type: 'string', default: 'http://localhost:8081' }, root: { type: 'string' } },
   })
-  const api = await startLocalApi({ port: Number(values.port), suggestions: !values.off, households: !values.off, companies: !values.off, agent: !values.off, ...(values.ai && { ai: aiOfEnv(), assistedSave: !values.off }), webOrigins: values.origins, ...(values.root && { root: values.root }) })
+  const api = await startLocalApi({ port: Number(values.port), suggestions: !values.off, households: !values.off, companies: !values.off, agent: !values.off, series: !values.off, ...(values.ai && { ai: aiOfEnv(), assistedSave: !values.off }), webOrigins: values.origins, ...(values.root && { root: values.root }) })
   console.log(`Ready on ${api.url}. Press Ctrl+C to close it.`)
   let written = 0
   const timer = setInterval(() => {

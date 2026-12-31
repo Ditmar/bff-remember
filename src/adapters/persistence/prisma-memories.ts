@@ -3,6 +3,7 @@ import { AppError } from '../../domain/errors.ts'
 import { FALLBACK_CONFIGURATION, type Language, textSearchConfigurations } from '../../domain/language.ts'
 import { indexableContent, type Memory, type MemorySource } from '../../domain/memory.ts'
 import type { Visibility } from '../../domain/permissions.ts'
+import { occurrences, type Repeat } from '../../domain/repeat.ts'
 import { Prisma } from '../../generated/prisma/client.ts'
 import { allows, canSaveIn, isVisible, visibleTo } from './access.ts'
 import { documentOf, readingOf } from './prisma-documents.ts'
@@ -49,10 +50,10 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const c = columns(m)
     const created = await this.db.$queryRaw<{ id: string }[]>`
       WITH saved AS (
-        INSERT INTO memories (id, user_id, space_id, text, person, place, item, is_task, due_at, due_has_time, completed_at,
+        INSERT INTO memories (id, user_id, space_id, text, person, place, item, is_task, due_at, due_has_time, due_repeat, completed_at,
           mentioned_at, mentioned_has_time, language, visibility, shared_until, customer_id, source, source_id, created_at, updated_at, next_index_at)
         SELECT ${m.id}::uuid, ${m.userId}::uuid, ${m.spaceId}::uuid, ${c.text}, ${c.person}, ${c.place}, ${c.item}, ${c.isTask}::boolean,
-          ${c.dueAt}::timestamptz, ${c.dueHasTime}::boolean, ${c.completedAt}::timestamptz,
+          ${c.dueAt}::timestamptz, ${c.dueHasTime}::boolean, ${c.dueRepeat}::jsonb, ${c.completedAt}::timestamptz,
           ${c.mentionedAt}::timestamptz, ${c.mentionedHasTime}::boolean, ${c.language},
           ${c.visibility}, ${c.sharedUntil}::timestamptz, ${m.customerId}::uuid, ${m.source.type}, ${m.source.id}, ${m.createdAt}::timestamptz, ${c.updatedAt}::timestamptz, ${m.createdAt}::timestamptz
         WHERE ${canSaveIn(m.spaceId, m.userId)}
@@ -108,31 +109,26 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
 
   async list({ userId, spaceId }: Place, filter: MemoryFilter): Promise<Page<Memory>> {
     const pending = filter.status === 'pending'
-    const dated = filter.dueFrom !== undefined || filter.dueTo !== undefined
-    const byDue = pending || dated
     const same = (value: string) => ({ equals: value, mode: 'insensitive' as const })
     const base: Prisma.MemoryWhereInput = {
       ...visibleTo(userId, this.clock(), spaceId),
       ...(pending && { isTask: true, completedAt: null }),
-      ...(dated && {
-        isTask: true,
-        dueAt: { ...(filter.dueFrom && { gte: filter.dueFrom }), ...(filter.dueTo && { lt: filter.dueTo }) },
-      }),
       ...(filter.person && { person: same(filter.person) }),
       ...(filter.place && { place: same(filter.place) }),
       ...(filter.item && { item: same(filter.item) }),
       ...(filter.customerId && { customerId: filter.customerId }),
     }
     const cursor = filter.cursor === undefined ? undefined : parseCursor(filter.cursor)
-    if (filter.dateFrom || filter.dateTo) return this.listByDate(userId, base, filter, cursor)
-    const after = cursor && (byDue ? afterDue(cursor) : afterCreated(cursor))
+    if (filter.dueFrom || filter.dueTo) base.isTask = true
+    if (filter.dateFrom || filter.dateTo || filter.dueFrom || filter.dueTo) return this.listByDate(userId, base, filter, cursor)
+    const after = cursor && (pending ? afterDue(cursor) : afterCreated(cursor))
 
     const [total, rows] = await Promise.all([
       this.db.memory.count({ where: base }),
       this.db.memory.findMany({
         include: whole,
         where: after ? { AND: [base, after] } : base,
-        orderBy: byDue
+        orderBy: pending
           ? [{ dueAt: { sort: 'asc', nulls: 'last' } }, { id: 'asc' }]
           : [{ createdAt: 'desc' }, { id: 'desc' }],
         take: filter.limit + 1,
@@ -143,26 +139,39 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
     const hasMore = rows.length > filter.limit && last
     return {
       items: page.map((r) => this.toDomain(r)),
-      next: hasMore ? formatCursor(byDue ? last.dueAt : last.createdAt, last.id) : null,
+      next: hasMore ? formatCursor(pending ? last.dueAt : last.createdAt, last.id) : null,
       total,
     }
   }
 
-  /** The date of a memory is in one of two columns, and Prisma can't sort by both: the dates of those days are sorted here. */
+  /**
+   * The date of a memory is in one of two columns, and Prisma can't sort by both: the dates of those days are sorted here.
+   * A series is there once, by the first of them that it has, although its next one is before.
+   */
   private async listByDate(
     userId: string,
     base: Prisma.MemoryWhereInput,
-    { dateFrom, dateTo, limit }: MemoryFilter,
+    { dateFrom, dateTo, dueFrom, dueTo, limit }: MemoryFilter,
     cursor: Cursor | undefined,
   ): Promise<Page<Memory>> {
     if (cursor && !cursor.date) throw invalidCursor()
-    const during = { ...(dateFrom && { gte: dateFrom }), ...(dateTo && { lt: dateTo }) }
+    const between = (from?: Date, to?: Date) => ({ ...(from && { gte: from }), ...(to && { lt: to }) })
+    const mentioned: Prisma.MemoryWhereInput[] = dateFrom || dateTo ? [{ dueAt: null, mentionedAt: between(dateFrom, dateTo) }] : []
+    // Both at once are only asked for by hand.
+    const from = dateFrom && dueFrom ? (dateFrom > dueFrom ? dateFrom : dueFrom) : (dateFrom ?? dueFrom)
+    const to = dateTo && dueTo ? (dateTo < dueTo ? dateTo : dueTo) : (dateTo ?? dueTo)
+    const series: Prisma.MemoryWhereInput[] = from ? [{ dueRepeat: { not: Prisma.DbNull }, completedAt: null, dueAt: { lt: from } }] : []
     const rows = await this.db.memory.findMany({
-      select: { id: true, dueAt: true, mentionedAt: true },
-      where: { AND: [base, { OR: [{ isTask: true, dueAt: during }, { dueAt: null, mentionedAt: during }] }] },
+      select: { id: true, dueAt: true, dueHasTime: true, dueRepeat: true, mentionedAt: true },
+      where: { AND: [base, { OR: [{ isTask: true, dueAt: between(from, to) }, ...mentioned, ...series] }] },
     })
     const dated = rows
-      .map(({ id, dueAt, mentionedAt }) => ({ id, date: (dueAt ?? mentionedAt)! }))
+      .flatMap(({ id, dueAt, dueHasTime, dueRepeat, mentionedAt }) => {
+        const repeat = repeatOf(dueRepeat)
+        if (!dueAt || !from || dueAt >= from || !repeat) return [{ id, date: (dueAt ?? mentionedAt)! }]
+        const [date] = occurrences({ dueAt, hasTime: dueHasTime }, repeat, new Date(from.getTime() - 1), 1)
+        return date && (!to || date < to) ? [{ id, date }] : []
+      })
       .sort((a, b) => a.date.getTime() - b.date.getTime() || (a.id < b.id ? -1 : 1))
     const after = ({ id, date }: { id: string; date: Date }) =>
       !cursor?.date || date > cursor.date || (date.getTime() === cursor.date.getTime() && id > cursor.id)
@@ -208,7 +217,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       WITH saved AS (
         UPDATE memories m
         SET text = ${c.text}, person = ${c.person}, place = ${c.place}, item = ${c.item}, is_task = ${c.isTask}::boolean,
-          due_at = ${c.dueAt}::timestamptz, due_has_time = ${c.dueHasTime}::boolean,
+          due_at = ${c.dueAt}::timestamptz, due_has_time = ${c.dueHasTime}::boolean, due_repeat = ${c.dueRepeat}::jsonb,
           completed_at = ${c.completedAt}::timestamptz, mentioned_at = ${c.mentionedAt}::timestamptz,
           mentioned_has_time = ${c.mentionedHasTime}::boolean, language = ${c.language},
           visibility = ${c.visibility}, shared_until = ${c.sharedUntil}::timestamptz,
@@ -359,7 +368,7 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
       person: r.person,
       place: r.place,
       item: r.item,
-      task: r.isTask ? { dueAt: r.dueAt, hasTime: r.dueAt !== null && r.dueHasTime, completedAt: r.completedAt } : null,
+      task: r.isTask ? { dueAt: r.dueAt, hasTime: r.dueAt !== null && r.dueHasTime, completedAt: r.completedAt, repeat: repeatOf(r.dueRepeat) } : null,
       mentionedDate: r.mentionedAt && { at: r.mentionedAt, hasTime: r.mentionedHasTime },
       language: r.language,
       photos: r.photos.map(photoOf),
@@ -376,6 +385,12 @@ export class PrismaMemories implements MemoryRepository, IndexQueue {
   }
 }
 
+/** As `columns` wrote it. */
+export function repeatOf(value: unknown): Repeat | null {
+  const kept = value as (Omit<Repeat, 'last'> & { last: string | null }) | null
+  return kept && { ...kept, last: kept.last === null ? null : new Date(kept.last) }
+}
+
 function columns(m: Memory) {
   return {
     text: m.text,
@@ -386,6 +401,7 @@ function columns(m: Memory) {
     dueAt: m.task?.dueAt ?? null,
     // As the default of the column when there is no date.
     dueHasTime: m.task?.dueAt ? m.task.hasTime : true,
+    dueRepeat: m.task?.repeat ? JSON.stringify(m.task.repeat) : null,
     completedAt: m.task?.completedAt ?? null,
     mentionedAt: m.mentionedDate?.at ?? null,
     mentionedHasTime: m.mentionedDate?.hasTime ?? true,
@@ -411,7 +427,9 @@ function matching({ status, dateFrom, dateTo, person, place, item }: SearchFilte
   const conditions: Prisma.Sql[] = []
   if (status === 'pending') conditions.push(Prisma.sql`m.is_task AND m.completed_at IS NULL`)
   const date = Prisma.sql`coalesce(CASE WHEN m.is_task THEN m.due_at END, CASE WHEN m.due_at IS NULL THEN m.mentioned_at END)`
-  if (dateFrom) conditions.push(Prisma.sql`${date} >= ${dateFrom}::timestamptz`)
+  // A series goes on after its next one. Which days it has is not looked at: the words say what is asked for.
+  if (dateFrom) conditions.push(Prisma.sql`(${date} >= ${dateFrom}::timestamptz OR
+    (m.due_repeat IS NOT NULL AND m.completed_at IS NULL AND (m.due_repeat->>'until')::date >= ${dateFrom}::timestamptz::date))`)
   if (dateTo) conditions.push(Prisma.sql`${date} < ${dateTo}::timestamptz`)
   if (person) conditions.push(Prisma.sql`lower(m.person) = lower(${person})`)
   if (place) conditions.push(Prisma.sql`lower(m.place) = lower(${place})`)

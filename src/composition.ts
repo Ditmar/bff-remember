@@ -146,7 +146,7 @@ export async function compose(
   const dealRepository = new PrismaDeals(db)
   const companies = new Companies(spaces, companyRepository, flags, clock)
   const customers = new Customers(companies, customerRepository, companyRepository, spaces, phones, clock)
-  const memories: Memories = new Memories(repository, spaces, notify, clock, reader.plan, customers.check)
+  const memories: Memories = new Memories(repository, spaces, notify, clock, reader.plan, customers.check, () => flags.isOn('series'))
   jobs.on(READ_MEMORY, reader.read)
   const documentRepository = new PrismaDocuments(db, clock, defaultLanguage)
   const inspector = new WorkerInspector()
@@ -190,6 +190,7 @@ export async function compose(
     {
       actions,
       auth,
+      clock,
       chat: new Chat(conversations, actions),
       companies,
       customers,

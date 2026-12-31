@@ -22,7 +22,7 @@ import type { Loans } from '../../application/loans.ts'
 import type { Members } from '../../application/members.ts'
 import type { Memories } from '../../application/memories.ts'
 import type { Photos } from '../../application/photos.ts'
-import type { IdentityProvider } from '../../application/ports.ts'
+import type { Clock, IdentityProvider } from '../../application/ports.ts'
 import type { Search } from '../../application/search.ts'
 import type { Spaces } from '../../application/spaces.ts'
 import type { Suggester } from '../../application/suggestions.ts'
@@ -45,6 +45,7 @@ export interface Services {
   actions: Actions
   auth: Auth
   chat: Chat
+  clock: Clock
   companies: Companies
   contextReader: ContextReader
   customerChat: CustomerChat

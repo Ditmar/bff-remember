@@ -8,7 +8,7 @@ import { MAX_PHOTO_BYTES, MAX_PHOTOS } from '../../domain/photo.ts'
 import { isTimeZone } from '../../domain/zones.ts'
 import { identityOf, requireIdentity } from './identity.ts'
 import {
-  audience, date, errorOutput, factValue, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, present, presentPhoto, savedMemoryOutput,
+  audience, date, errorOutput, factValue, listQuery, memoryChanges, memoryOutput, newMemory, photoOutput, repeatRule, present, presentPhoto, savedMemoryOutput,
   searchFilter, spaceId, suggestionsOutput, text as noteText, words,
 } from './schemas.ts'
 import type { Services } from './server.ts'
@@ -21,7 +21,7 @@ const contextOutput = z.object({
       person: z.string().nullable(),
       place: z.string().nullable(),
       item: z.string().nullable(),
-      task: z.object({ dueAt: z.string().nullable(), hasTime: z.boolean() }).nullable().describe('null: it is nothing to do'),
+      task: z.object({ dueAt: z.string().nullable(), hasTime: z.boolean(), repeat: repeatRule.extend({ timeZone: z.string() }).optional().describe('Only of a series') }).nullable().describe('null: it is nothing to do'),
       mentionedDate: z.object({ at: z.string(), hasTime: z.boolean() }).nullable().describe('The day it is about, if it is not the one of `task`'),
     })
     .nullable()
@@ -32,8 +32,8 @@ const itemParams = z.object({ id: z.uuid().toLowerCase(), itemId: z.uuid().toLow
 const factParams = z.object({ id: z.uuid().toLowerCase(), factId: z.uuid().toLowerCase() })
 const photoParams = z.object({ id: z.uuid().toLowerCase(), photoId: z.uuid().toLowerCase() })
 
-export function memoryRoutes({ contextReader, documents, facts, memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
-  const show = (memory: Memory, req: FastifyRequest) => present(memory, identityOf(req).id, photos.urlOf, documents.urlOf)
+export function memoryRoutes({ clock, contextReader, documents, facts, memories, search, identity, photos, spaces, suggester }: Services): FastifyPluginAsync {
+  const show = (memory: Memory, req: FastifyRequest) => present(memory, identityOf(req).id, photos.urlOf, documents.urlOf, clock())
   return async (root) => {
     requireIdentity(root, identity)
     // Photos arrive as they are, not inside JSON.
@@ -171,8 +171,18 @@ export function memoryRoutes({ contextReader, documents, facts, memories, search
     )
 
     for (const [action, completed] of [['complete', true], ['reopen', false]] as const) {
-      app.post(`/memories/:id/${action}`, { schema: { ...base, params, response: oneMemory } }, async (req) =>
-        show(await memories.setCompleted(identityOf(req).id, req.params.id, completed), req),
+      app.post(
+        `/memories/:id/${action}`,
+        {
+          schema: {
+            ...base,
+            summary: completed ? 'Say that it is done. In a series, only the next one' : 'Say that it is still to be done. In a series, the last one that was done',
+            params,
+            body: z.strictObject({ dueAt: date.optional().describe('In a series, the date of the one that is done: so sending it again never does two') }).nullish(),
+            response: oneMemory,
+          },
+        },
+        async (req) => show(await memories.setCompleted(identityOf(req).id, req.params.id, completed, req.body?.dueAt), req),
       )
       app.post(
         `/memories/:id/checklist/:itemId/${action}`,

@@ -120,7 +120,7 @@ export function readTools({ memories, search, documents, members }: Services): T
       name: 'get_pending_tasks',
       title: 'List what is to be done',
       description:
-        `What the person still has to do, the soonest first and those without a date last. Use it for "what do I have today" or "what is overdue": compare each date with now. It is a list, not a search. ${DATA}`,
+        `What the person still has to do, the soonest first and those without a date last. Use it for "what do I have today" or "what is overdue": compare each date with now. One with \`repeat\` is there on each of its days, although its date is the next one. It is a list, not a search. ${DATA}`,
       input: z.strictObject({
         from: moment.optional().describe('Only with a date from then on'),
         to: moment.optional().describe('Only with a date before then'),

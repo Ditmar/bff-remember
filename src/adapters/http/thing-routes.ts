@@ -5,7 +5,7 @@ import { identityOf, requireIdentity } from './identity.ts'
 import { errorOutput, memoryOutput, present, spaceId, warrantyOutput } from './schemas.ts'
 import type { Services } from './server.ts'
 
-export function thingRoutes({ documents, identity, photos, spaces, things }: Services): FastifyPluginAsync {
+export function thingRoutes({ clock, documents, identity, photos, spaces, things }: Services): FastifyPluginAsync {
   return async (root) => {
     requireIdentity(root, identity)
     const app = root.withTypeProvider<ZodTypeProvider>()
@@ -39,7 +39,7 @@ export function thingRoutes({ documents, identity, photos, spaces, things }: Ser
         const items = await Promise.all(
           found.map(async ({ name, memories, warranty, conflicts }) => ({
             name, warranty, conflicts,
-            memories: await Promise.all(memories.map((memory) => present(memory, userId, photos.urlOf, documents.urlOf))),
+            memories: await Promise.all(memories.map((memory) => present(memory, userId, photos.urlOf, documents.urlOf, clock()))),
           })),
         )
         return { items }
