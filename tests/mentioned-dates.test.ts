@@ -39,6 +39,8 @@ describe('the date that a memory mentions', () => {
   test('to-dos and other memories come together by time, once each, and the date of the to-do is worth more', async () => {
     api = await startApi()
     const ana = await api.signIn()
+    // Before those days: the API refuses a to-do in the past.
+    api.clock.now = new Date('2026-12-28T14:00:00.000Z')
     const dentist = { dueAt: '2026-12-30T19:00:00.000Z' }
     await save(ana, { text: 'all day', mentionedDate: allDay })
     await save(ana, { text: 'both, the same day', task: dentist, mentionedDate: allDay })
